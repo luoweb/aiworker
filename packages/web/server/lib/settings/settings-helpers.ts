@@ -670,9 +670,6 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isBoolean(candidate.showReasoningTraces)) {
       result.showReasoningTraces = candidate.showReasoningTraces;
     }
-    if (isBoolean(candidate.streamingAutoFollowEnabled)) {
-      result.streamingAutoFollowEnabled = candidate.streamingAutoFollowEnabled;
-    }
     if (isBoolean(candidate.expandReasoningWhileStreaming)) {
       result.expandReasoningWhileStreaming = candidate.expandReasoningWhileStreaming;
     }
@@ -970,7 +967,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (candidate.mobileReturnKeySends === true || candidate.mobileReturnKeySends === false) {
       result.mobileReturnKeySends = candidate.mobileReturnKeySends;
     }
-    for (const key of ['showOpenCodeUpdateNotifications', 'keepModelOnAgentSwitch', 'useGlobalOpenCodeService', 'agentWebToolEnabled', 'diffWrapLines', 'diffHideWhitespace', 'referencePreviewNewestFirst', 'referencePreviewCollapseDescription', 'showLiveActivityPreview'] as const) {
+    for (const key of ['showOpenCodeUpdateNotifications', 'keepModelOnAgentSwitch', 'useGlobalOpenCodeService', 'agentWebToolEnabled', 'diffWrapLines', 'diffHideWhitespace', 'referencePreviewNewestFirst', 'referencePreviewCollapseDescription', 'showLiveActivityPreview', 'streamingAutoFollowEnabled'] as const) {
       if (isBoolean(candidate[key])) result[key] = candidate[key];
     }
     if (isString(candidate.browserProvider) && candidate.browserProvider.trim()) {

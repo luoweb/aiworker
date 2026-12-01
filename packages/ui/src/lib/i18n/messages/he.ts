@@ -12,6 +12,7 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
@@ -64,6 +65,7 @@ import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -3226,6 +3228,7 @@ export const dict = {
   'relayConnection.limitReached.title': "הממסר של OpenChamber דחה את החיבור",
   'relayConnection.limitReached.description': "יותר מדי מכשירים או חיבורים מחדש למופע הזה. יש לסגור את OpenChamber במכשיר אחר או להמתין דקה, ואז לנסות שוב.",
   'relayConnection.limitReached.retry': "לנסות שוב",
+  'miniChat.window.title': "מיני-צ'אט",
   'miniChat.header.newSession': 'הפעלה חדשה',
   'miniChat.header.session': 'הפעלה',
   'miniChat.header.defaultAgent': 'סוכן ברירת מחדל',
@@ -3991,6 +3994,7 @@ export const dict = {
   ...fileContentSearchI18n.he,
   ...fileEditorAidsI18n.he,
   ...htmlRenderI18n.he,
+  ...browserAuthI18n.he,
   ...documentToolbarI18n.he,
   ...uiBlocksI18n.he,
   ...updateDialogCanaryI18n.he, ...updateIdleI18n.he,
@@ -4042,6 +4046,7 @@ export const dict = {
   ...integrationsCatalogI18n['he'],
   ...diffFindI18n['he'],
   ...diffReviewedI18n['he'],
+  ...gitRepositoriesI18n['he'],
   ...contextWindowI18n['he'],
   ...markdownOutlineI18n['he'],
   ...markdownGithubI18n['he'],

@@ -1169,6 +1169,7 @@ describe('settings registry gate', () => {
       fileEditorWrapLines: false,
     });
     expect(helpers.sanitizeSettingsUpdate({ largeTextPasteBehavior: 'maybe', fileEditorKeymap: 'emacs' })).toEqual({});
+    expect(helpers.sanitizeSettingsUpdate({ streamingSmoothFollowEnabled: true })).toEqual({});
   });
 
   it('keeps every office document choice and drops an unknown one', () => {

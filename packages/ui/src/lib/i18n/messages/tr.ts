@@ -12,6 +12,7 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
@@ -64,6 +65,7 @@ import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -157,6 +159,7 @@ export const dict = {
   ...fileContentSearchI18n.tr,
   ...fileEditorAidsI18n.tr,
   ...htmlRenderI18n.tr,
+  ...browserAuthI18n.tr,
   ...documentToolbarI18n.tr,
   ...uiBlocksI18n.tr,
   ...updateDialogCanaryI18n.tr, ...updateIdleI18n.tr,
@@ -208,6 +211,7 @@ export const dict = {
   ...integrationsCatalogI18n['tr'],
   ...diffFindI18n['tr'],
   ...diffReviewedI18n['tr'],
+  ...gitRepositoriesI18n['tr'],
   ...contextWindowI18n['tr'],
   ...markdownOutlineI18n['tr'],
   ...markdownGithubI18n['tr'],
@@ -3150,6 +3154,7 @@ export const dict = {
   'relayConnection.limitReached.title': "Relay bağlantıyı reddetti",
   'relayConnection.limitReached.description': "Bu instance için çok fazla cihaz veya yeniden bağlanma var. Başka bir cihazda OpenChamber'ı kapatın ya da bir dakika bekleyip yeniden deneyin.",
   'relayConnection.limitReached.retry': "Yeniden dene",
+  'miniChat.window.title': 'Mini Sohbet',
   'miniChat.header.newSession': 'Yeni session',
   'miniChat.header.session': 'Session',
   'miniChat.header.defaultAgent': 'Varsayılan agent',
