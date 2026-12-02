@@ -64,6 +64,14 @@ on disk. Once the entity exists, the page switches to the autosave rules above.
 
 `skills/` follows the same split for supporting files: editing an existing file
 writes when the dialog closes, while a new file is only created on confirm.
+`skills/useSupportingFileDialog.ts` owns that dialog's state.
+Every way of closing that dialog writes only if the text differs from what was
+loaded, so looking at a file never rewrites it. The editor holds LF, so the
+comparison ignores line endings. An edited file whose every line break was CRLF
+is written back as CRLF; a file with mixed endings is written with LF. A file
+that fails to load, or whose response carries no string `content`, closes the
+dialog with an error: `readSupportingFile` throws, and an empty editor never
+stands in for the file. An empty file opens normally.
 
 The skill page fills its create form from the draft once per draft and editor
 (`skills/useDraftFill.ts`). Its details effect also runs on every skill list
@@ -895,6 +903,23 @@ A user who closed the toast already said no to it, so About is a quiet place
 to find the update instead of a toast that comes back. A second update item
 in the sessions footer was rejected: that item belongs to server updates in
 the browser, and a second meaning there confuses both.
+
+## External tunnel
+
+The server treats `managedRemoteTunnelPresets` in a settings write as the complete
+set and deletes every saved tunnel and token it does not name. Only adding,
+removing and selecting a saved tunnel, and starting one, send the list. Until the
+page has read the saved tunnels once, it hides the saved-tunnel list and reads
+again after a tunnel type is picked, with Start off until that read lands so its
+status snapshot cannot overwrite a tunnel started meanwhile. A type saved on the
+page stays selected
+when a later read completes: while a tunnel runs, status reports the running
+tunnel's type, which shows only in the active status.
+
+### Why hide the list and not show it empty after a failed load
+
+An empty list says nothing is saved, and Create on it would save a one-entry list
+that deletes the tunnels the page never read.
 
 ## Invariants
 
