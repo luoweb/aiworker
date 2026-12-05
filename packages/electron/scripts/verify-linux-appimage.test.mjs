@@ -40,7 +40,7 @@ const createPayload = () => {
   writeElf(path.join(root, ICON_NAME), 'x64');
   writeElf(path.join(root, 'resources/opencode-cli/opencode'), 'x64');
   writeElf(path.join(root, 'resources/ripgrep/rg'), 'x64');
-  for (const name of ['pty.node', 'sherpa-onnx.node']) {
+  for (const name of ['pty.node', 'sherpa-onnx.node', 'piper-phonemize.node']) {
     writeElf(path.join(root, 'resources/app.asar.unpacked/node_modules', name), 'x64');
   }
   writeIcon(root, `usr/share/icons/hicolor/512x512/apps/${ICON_NAME}.png`);
@@ -80,7 +80,7 @@ test('verifies identity, version, and native payload architecture', () => {
       expectedOpenCodeVersion: '1.17.18',
       checkOpenCodeServer: () => ({ version: '1.17.18' }),
     });
-    assert.equal(result.nativeModuleCount, 2);
+    assert.equal(result.nativeModuleCount, 3);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -126,8 +126,8 @@ test('accepts a scalable theme icon', () => {
   const root = createPayload();
   try {
     fs.rmSync(path.join(root, 'usr/share/icons/hicolor/512x512'), { recursive: true });
-    writeIcon(root, `usr/share/icons/hicolor/scalable/apps/${ICON_NAME}.svg`);
-    assert.equal(verify(root).nativeModuleCount, 2);
+    writeIcon(root, 'usr/share/icons/hicolor/scalable/apps/openchamber.svg');
+    assert.equal(verify(root).nativeModuleCount, 3);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
