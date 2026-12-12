@@ -47,7 +47,8 @@ find ${baseDir}/ -type f \( -name "index.html" -o -name "cli-args.js" \) -not -p
 # `./OpenChamber*` module specifier must be restored below, or the branded
 # build imports a path that no longer exists on disk (TS2307 / rollup
 # "Could not resolve"). Add a rule here whenever upstream introduces a new
-# OpenChamber* module file.
+# OpenChamber* module file. Workspace scopes stay @aiworker/*; release jobs
+# install after this rename and pack the renamed packages.
 find ${baseDir}/../ -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.cjs" -o -name "*.mjs"  -o -name "*.html" -o -name "*.json" -o -name "*.mdx" -o -name "*.md" \) -not -path "*/node_modules/*" -exec sed -i.bak \
   -e 's#aiworkerConfig#openchamberConfig#g' \
   -e 's#aiworkerEvents#openchamberEvents#g' \
@@ -55,7 +56,6 @@ find ${baseDir}/../ -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o 
   -e 's#aiworker-logo#openchamber-logo#g' \
   -e 's#aiworker-#openchamber-#g' \
   -e 's#/aiworker#/openchamber#g' \
-  -e 's#@aiworker/#@openchamber/#g' \
   -e 's#remote-aiworker#remote-openchamber#g' \
   -e 's#AiWorkerAccountStore#OpenChamberAccountStore#g' \
   -e 's#AiWorkerLogo#OpenChamberLogo#g' \

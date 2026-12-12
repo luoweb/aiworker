@@ -34,13 +34,14 @@ jobs:
           package-manager-cache: false  # never use caching in release builds
 
       - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-
-      - name: Build VS Code extension
+        # abc.sh renames workspace packages before install so source imports and
+        # node_modules links agree on @aiworker/*. The rename invalidates bun.lock.
         run: |
           bash -x ./packages/abc.sh
-          bun run --cwd packages/vscode build
+          bun install
+
+      - name: Build VS Code extension
+        run: bun run --cwd packages/vscode build
 
       - name: Package extension
         run: cd packages/vscode && bunx vsce package --no-dependencies
