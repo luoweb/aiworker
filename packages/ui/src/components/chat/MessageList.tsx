@@ -18,6 +18,8 @@ import { useUserSendAnimation } from './timeline/useUserSendAnimation';
 import { useTimelineRowIndexes } from './timeline/useTimelineRowIndexes';
 import { useFoldMotion } from '@/hooks/useFoldMotion';
 import { useScrollHoverPause } from '@/hooks/useScrollHoverPause';
+import { findUnreadReplyRow } from './lib/turns/unreadReply';
+import { toggleFromShown } from './lib/turns/stepExpansion';
 import { useMessageListHandle } from './timeline/useMessageListHandle';
 import { useTranscriptList } from '@/hooks/useTranscriptList';
 import { DelegatedTooltip } from '@/components/ui/row-tooltip';
@@ -53,6 +55,7 @@ interface MessageListProps {
     listHeader?: React.ReactNode;
     listFooter?: React.ReactNode;
     scrollContainerProps?: TimelineScrollContainerProps;
+    stickyUserHeader?: boolean;
 }
 
 const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
@@ -72,13 +75,15 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     listHeader,
     listFooter,
     scrollContainerProps,
+    stickyUserHeader: stickyUserHeaderProp,
 }, ref) => {
     streamPerfMark('react.message_list_render');
     streamPerfCount('ui.message_list.render');
     const showTurnChangedFiles = useUIStore((state) => state.showTurnChangedFiles);
     const showReasoningTraces = useUIStore((state) => state.showReasoningTraces);
     const collapsibleThinkingBlocks = useUIStore((state) => state.collapsibleThinkingBlocks);
-    const stickyUserHeader = useUIStore((state) => state.stickyUserHeader);
+    const stickyUserHeaderSetting = useUIStore((state) => state.stickyUserHeader);
+    const stickyUserHeader = stickyUserHeaderProp ?? stickyUserHeaderSetting;
     const reviewTransferDirection = useGlobalSessionsStore((state) => {
         return state.reviewTransferBySessionId.get(sessionKey) ?? null;
     });
@@ -93,7 +98,7 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
         directory,
         retryOverlay,
     );
-    const { allEntries, trailingStreamingEntry, rows, stickyRowIndices } = useTimelineRows(sessionKey, displayMessages, {
+    const { allEntries, trailingStreamingEntry, rows, stickyRowIndices, unreadSince, expandedTurns } = useTimelineRows(sessionKey, displayMessages, {
         showTurnChangedFiles,
         showReasoningTraces,
         stickyUserHeader,
@@ -108,19 +113,23 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     const { shouldAnimateUserMessage, onUserAnimationConsumed } = useUserSendAnimation(sessionKey, messages);
 
     const indexes = useTimelineRowIndexes(rows, allEntries);
+    const expandedTurnsRef = React.useRef(expandedTurns);
+    expandedTurnsRef.current = expandedTurns;
     useMessageListHandle(ref, {
         sessionKey,
         listRef,
         rows,
         indexes,
-        expandTurnActivity,
+        expandTurnActivity: React.useCallback((key: string) => expandedTurnsRef.current.get(key) !== true && expandTurnActivity(key), [expandTurnActivity]),
+        unreadReply: React.useMemo(() => findUnreadReplyRow(allEntries, rows, unreadSince, sessionIsWorking), [allEntries, rows, sessionIsWorking, unreadSince]),
     });
 
-    const { toggle: toggleWithMotion, captureSelfClosing } = useFoldMotion(listRef, sessionKey, rows, turnExpansion, toggleTurnActivity);
+    const toggleShownStep = useStableEvent((key: string, options?: { open?: boolean; deep?: boolean }) => toggleTurnActivity(key, toggleFromShown(rows, expandedTurns, key, options)));
+    const { toggle: toggleWithMotion, captureSelfClosing } = useFoldMotion(listRef, sessionKey, rows, expandedTurns, toggleShownStep);
 
     const rowContext = React.useMemo(() => ({
         scrollToBottom: stableScrollToBottom,
-        turnExpansion,
+        turnExpansion: expandedTurns,
         onToggleTurnActivity: toggleWithMotion,
         shouldAnimateUserMessage,
         onUserAnimationConsumed,
@@ -141,7 +150,7 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
         stableScrollToBottom,
         toggleWithMotion,
         trailingStreamingEntry?.key,
-        turnExpansion,
+        expandedTurns,
     ]);
 
     const [hub] = React.useState(() => new IslandHub());

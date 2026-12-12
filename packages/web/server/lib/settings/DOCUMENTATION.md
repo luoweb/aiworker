@@ -12,12 +12,20 @@ This module owns OpenChamber's settings persistence: the instance and profile fi
 - Project validation preserves entries after permission or transient filesystem failures. Project context reconciliation merges lists by identity across ID changes because a directory move cannot merge two existing `context.json` files; version-1 string conversion stays owned by `project-context`, and the destination wins when both values remain strings.
 - Project-folder migration also checks raw names that the filesystem can hold because older IDs can still have data there. Orphan recovery uses a unique setup-command match against an otherwise empty canonical project; an orphan's folder is named by its actual raw filename.
 - Empty notification templates select language-aware defaults. Migration clears only the old seeded English set and preserves user-authored text. Splitting scheduled tasks from the control tool preserves an earlier choice to disable that tool.
+- Missing turn-verdict notification preferences default to off. Existing Agent completion preferences and custom templates keep their values; an empty new template follows the current locale.
 - Settings logs contain changed field names only because values can include credentials. Device keys remain local to the client, and each failed queued save rejects only its own caller so later saves can still run.
 - A missing model-variant entry means the client never sent a selection; explicit null means Default. A variant without its model is discarded, and an empty dreaming-model selection remains a choice of the default model. Model IDs can contain slashes after the provider separator.
 - Sidebar-order saves from older clients preserve omitted built-in sections beside their stored neighbours (`settings-sidebar.ts`, which validates every sidebar section, pin list and Pages field). Page ids in `sidebarPageOrder` and `sidebarHiddenPages` run to 128 characters, since an extension page is `guest:` plus an extension id of up to 64. The generated settings registry remains authoritative for writable keys; its JSON snapshot is loaded with `createRequire` because the server runs plain ESM across Node versions with differing import-attribute support.
 - `settings-file-state.ts` keeps independent last-valid snapshots of `settings.json` and v1 `preferences.json`. Malformed documents and invalid recognized values retain their previous snapshot and pause writes to that source: a save that needs the file fails and names it, and nothing overwrites it. A file that holds nothing but NUL bytes or whitespace is the exception: it is renamed to `<name>.damaged-<time>` beside it and read as missing (see *Why a blank settings file is moved aside*). A file that went missing after a valid read retains its snapshot, and the next save restores it from there. Initial absence permits preference seeding, but not while `settings.json` is unreadable: a seed from its empty snapshot would own the profile and hide the values the file holds once it is repaired. Atomic app publications acknowledge their exact source document. While either file is unreadable, reading settings serves the last valid snapshot with migrations applied in memory and writes nothing; the migration is written on the first read after a valid replacement.
 
 ## Decisions
+
+### Catalog imports preserve the local Git identity
+
+`readAuthoritativeSkillCatalogs` checks the current instance settings file
+without using a last-valid display fallback. The adapter compares and imports
+catalogs inside `updateSettingsFromDisk` so it shares the feature write queue
+and preserves unrelated settings.
 
 ### Why settings use the existing folder scheduler
 
