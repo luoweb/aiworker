@@ -55,6 +55,8 @@ find ${baseDir}/../ -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o 
   -e 's#aiworker-logo#openchamber-logo#g' \
   -e 's#aiworker-#openchamber-#g' \
   -e 's#/aiworker#/openchamber#g' \
+  -e 's#@aiworker/#@openchamber/#g' \
+  -e 's#remote-aiworker#remote-openchamber#g' \
   -e 's#AiWorkerAccountStore#OpenChamberAccountStore#g' \
   -e 's#AiWorkerLogo#OpenChamberLogo#g' \
   -e 's#AiWorkerPage#OpenChamberPage#g' \
