@@ -1150,26 +1150,18 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
       <div className={sectionRail ? cn('flex min-h-0', maxHeightClassName) : 'contents'} style={sectionRail ? maxHeightStyle : undefined}>
         {sectionRail ? <ModelPickerSectionRail sections={rail.sections} activeSectionKey={rail.activeSectionKey} ariaLabel={labels.list} onJump={rail.jumpToSection} onReorderProvider={providerSortingEnabled && !disabled ? reorderProviderIds : undefined} /> : null}
         <div
-          className="oc-sticky-fade-root relative flex min-h-0 min-w-0 flex-1"
-          // SAFETY: these custom properties configure the viewport-owned edge fade.
-          style={stickyHeaders ? { '--scroll-shadow-top-size': '0px' } as React.CSSProperties : undefined}
+          className="relative flex min-h-0 min-w-0 flex-1"
           onPointerDownCapture={(event) => {
             if (sectionRail && event.target instanceof Element && event.target.closest('[data-overlay-scrollbar-thumb]')) rail.clearPinned();
-            if (stickyHeaders) blockStickyFadeInteraction(event);
           }}
-          onClickCapture={stickyHeaders ? blockStickyFadeInteraction : undefined}
-          onContextMenuCapture={stickyHeaders ? blockStickyFadeInteraction : undefined}
           onWheel={sectionRail ? rail.clearPinned : undefined}
           onTouchMove={sectionRail ? rail.clearPinned : undefined}
         >
           <ScrollableOverlay
             ref={attachScroller}
-            useScrollShadow
-            scrollShadowSize={12}
             outerClassName={sectionRail ? 'min-h-0 flex-1' : maxHeightClassName}
-            className="oc-sticky-fade-scroller overlay-scrollbar-target--no-gutter"
+            className="overlay-scrollbar-target--no-gutter"
             style={sectionRail ? undefined : maxHeightStyle}
-            onScroll={stickyHeaders ? (event) => syncStickyFade(event.currentTarget) : undefined}
           >
             {sortableIds.length > 0 ? (
               <DndContext
@@ -1196,18 +1188,6 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
               </DndContext>
             ) : list}
           </ScrollableOverlay>
-          {stickyHeaders && rail.stuckSectionKey ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              data-model-picker-sticky-header="true"
-              onClick={() => rail.stuckSectionKey && toggleSection(rail.stuckSectionKey)}
-              className={cn('oc-sticky-fade-overlay absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 py-1.5 text-start text-muted-foreground', captionClassName)}
-            >
-              {renderSectionIdentity(rail.stuckSectionKey)}
-            </button>
-          ) : null}
         </div>
       </div>
 

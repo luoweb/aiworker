@@ -126,7 +126,7 @@ test('accepts a scalable theme icon', () => {
   const root = createPayload();
   try {
     fs.rmSync(path.join(root, 'usr/share/icons/hicolor/512x512'), { recursive: true });
-    writeIcon(root, 'usr/share/icons/hicolor/scalable/apps/openchamber.svg');
+    writeIcon(root, `usr/share/icons/hicolor/scalable/apps/${ICON_NAME}.svg`);
     assert.equal(verify(root).nativeModuleCount, 3);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
