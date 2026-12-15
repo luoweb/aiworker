@@ -3,11 +3,12 @@ import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { SERVICE_EVENT_DATA_MAX, SERVICE_EVENT_RATE_MAX, SERVICE_HOST_PATH, SERVICE_MARKS_MAX, SERVICE_MARK_RATE_MAX, isGuestApproved, requestedGuestCapabilities } from '@openchamber/sdk';
 import { serviceHostCallSchema } from '@openchamber/sdk/schemas';
 
+import { SERVICE_EVENT_CHARS_PER_SECOND, createEventRate } from './event-rate.js';
 import { setHostCallbackRoute } from './host-callback.js';
 import { getGuestAuth, guestAuthPersistPath } from './auth-store.js';
 import { listInstalledGuests, setGuestConfigurationNote } from './catalog.js';
 import { extensionsPersistPath } from './persist.js';
-import { guestIdOfServiceToken } from './service.js';
+import { guestIdOfServiceToken, readGuestServiceLocale } from './service.js';
 import type { GuestCapability } from '@openchamber/sdk';
 import { z } from 'zod';
 import type { GuestRecord } from './contracts.js';
@@ -27,6 +28,7 @@ export interface ServiceHostApiOptions {
   control: ServiceHostControl;
   instructions: Pick<ReturnType<typeof createGuestInstructions>, 'set'>;
   readSettings: (guest: GuestRecord) => Promise<Record<string, string>>;
+  readLocale?: () => Promise<string>;
   emitToFrames: (guestId: string, topic: string, data: Extract<ServiceHostCall, { method: 'panels.emit' }>['input']['data']) => void;
   setConfigurationNote: (guestId: string, message: string | null) => void;
   marks: Pick<ReturnType<typeof createGuestMarks>, 'set'>;
@@ -66,7 +68,6 @@ const lastUserPrompt = async (control: ServiceHostControl, sessionId: string) =>
   return messages?.findLast((message) => !message.attached)?.text ?? null;
 };
 
-const SERVICE_EVENT_CHARS_PER_SECOND = 256_000;
 const SERVICE_PROMPTS_PER_HOUR = 60;
 const SERVICE_STATUS_CHANGES_PER_MINUTE = 30;
 
@@ -83,20 +84,8 @@ const providerAccountsFailureReason = (error: Error) => {
   return `OpenCode ${_tag ?? name}${status === undefined ? '' : ` (status ${status})`}`;
 };
 
-export const createServiceHostApi = ({ listGuests, control, instructions, readSettings, emitToFrames, setConfigurationNote, marks, providerAccounts, guestIdOfToken = guestIdOfServiceToken, now = Date.now }: ServiceHostApiOptions) => {
-  const emitWindows = new Map<string, { startedAt: number; count: number; chars: number }>();
-
-  const underRateLimit = (guestId: string, chars: number) => {
-    const at = now();
-    const window = emitWindows.get(guestId);
-    if (!window || at - window.startedAt >= 1_000) {
-      emitWindows.set(guestId, { startedAt: at, count: 1, chars });
-      return true;
-    }
-    window.count += 1;
-    window.chars += chars;
-    return window.count <= SERVICE_EVENT_RATE_MAX && window.chars <= SERVICE_EVENT_CHARS_PER_SECOND;
-  };
+export const createServiceHostApi = ({ listGuests, control, instructions, readSettings, readLocale = () => readGuestServiceLocale(), emitToFrames, setConfigurationNote, marks, providerAccounts, guestIdOfToken = guestIdOfServiceToken, now = Date.now }: ServiceHostApiOptions) => {
+  const underRateLimit = createEventRate({ events: SERVICE_EVENT_RATE_MAX, chars: SERVICE_EVENT_CHARS_PER_SECOND }, now);
 
   const needs = (guest: GuestRecord, capability: GuestCapability) => (guest.capabilityGrants?.includes(capability) === true
     ? null
@@ -210,6 +199,8 @@ export const createServiceHostApi = ({ listGuests, control, instructions, readSe
       }
       case 'settings.read':
         return ok({ settings: await readSettings(guest) });
+      case 'locale.read':
+        return ok({ locale: await readLocale() });
       case 'status.set':
         if (!mayChangeStatus(guest.id)) return fail(429, 'TOO_MANY_EVENTS', `A service sets its status at most ${SERVICE_STATUS_CHANGES_PER_MINUTE} times a minute.`);
         setConfigurationNote(guest.id, input.needsConfiguration);

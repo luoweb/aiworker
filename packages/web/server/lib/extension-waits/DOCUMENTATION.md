@@ -10,6 +10,8 @@ the wait, asks the service at `/waits/check` on the type's interval whether it
 fired, and wakes the session with one synthetic message when it did. One wake
 ends the wait. `wait.stop` ends one or every wait of the calling session,
 `wait.list` names the session's waits and every source it may start one on.
+A stopped wait whose type asked to hear about stops tells its service once,
+after the removal is saved (`/waits/stop`).
 
 It also owns the one source that is not an extension's: the built-in `timer`
 (`wait.start` with `source: "timer"`, `args: { minutes }`). The host keeps it
@@ -87,11 +89,28 @@ request, and each wait request carries that same idle stop.
   fires and no state moves, and the type is asked again after its interval
   doubled per consecutive failure, up to ten minutes. Inside a good envelope
   each entry is read on its own, so one malformed entry ends only its wait.
+  A `fired: false` entry may carry a `label` (1 to 80 trimmed characters, as on
+  a start) that renames the wait for the rest of its life, with or without
+  `state`; an entry that leaves it out keeps the current label. A label change
+  is saved and broadcast as a wait change, and never wakes the session.
   A catalog that cannot be read is never an empty catalog. One check timer
   serves the earliest due wait, and a type has at most one check in flight: a
   wait being checked is left out of the timer and reschedules when its answer
   is in. A run marks the waits it will check before its first await, so a run
   that a stop, a start or a wake schedules meanwhile cannot check them twice.
+- An explicit stop tells a service its wait was stopped, and only for a wait
+  whose type currently declares `stop: true`: the composer's Stop/Stop All
+  route (`DELETE /api/extension-waits/sessions/:sessionID`) and the agent's
+  `wait.stop` both send one `/waits/stop`. Automatic cleanup is silent:
+  workflow cleanup passes `{ notify: false }`, and a delivered wake, a check
+  that ended the wait, a deleted or archived session and expiry tell no one.
+  The notice goes to the wait's original `guestId` only, re-read from the
+  active catalog with the same type id, so a paused, removed or changed
+  provider is never told and the notice is never forwarded to another
+  extension. It is posted after the removal is on disk, once per wait
+  actually removed (overlapping stops still send one notice), without
+  retries, and a failed or unreachable service changes nothing about the
+  local stop.
 - The extension's text sits inside an `<openchamber-wait source="…">`
   envelope that names the extension and says the words are its own; `<` and
   `>` are removed from the summary, the label and the title, and the SDK caps
@@ -162,9 +181,9 @@ passed.`), not quoted as an extension's words.
 The revision starts from the clock at load, so it keeps rising across a
 restart even when the file is behind the last run (a write that failed, a
 corrupt file moved aside); clients drop anything older than what they
-applied. Every change a client can see (a start, a stop, a wait turning
-`waking`, a wake delivered) bumps the revision and broadcasts
-`openchamber:extension-waits.updated` `{ revision, sessionID, waits[] }` on
+applied. Every change a client can see (a start, a stop, a wait's label
+changing, a wait turning `waking`, a wake delivered) bumps the revision and
+broadcasts `openchamber:extension-waits.updated` `{ revision, sessionID, waits[] }` on
 the control stream, `waits` being the session's whole list. Saving a wake's
 message id or a new `state` is not such a change. The UI projection is
 `packages/ui/src/sync/extension-waits.ts`.

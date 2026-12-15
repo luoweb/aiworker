@@ -195,7 +195,7 @@ OpenCode can add heavy session fields without a client change. An allowlist boun
 
 ### Why a roots-only list is filtered here and not with `parentID=null`
 
-A client that holds only root sessions sends `x-openchamber-roots-only: 1` (capability `api.session-roots-only.v1`). OpenCode's `parentID=null` filter keeps metadata-linked children (workflow agents and operator children, which carry their parent in `metadata.openchamber`), so the proxy drops every record with a parent by `sessionParentId` (`session-list-records.ts`). It filters the host page before the isolated-spaces merge: the session index does not cover spaces, so a space's list stays complete and its children stay visible.
+A client that holds only root sessions sends `x-openchamber-roots-only: 1` (capability `api.session-roots-only.v1`). OpenCode's `parentID=null` filter keeps metadata-linked children (workflow agents and operator children, which carry their parent in `metadata.openchamber`), so the proxy drops every record with a parent by `sessionParentId` (`session-list-records.ts`), except archived ones: nothing later demands an archived child, so dropping it would remove a subsession archived on its own from the Archive. It filters the host page before the isolated-spaces merge: the session index does not cover spaces, so a space's list stays complete and its children stay visible.
 
 ### Why proxy records retain unchecked fields
 
@@ -1910,9 +1910,13 @@ does not spawn OpenCode and cannot pass `OPENCODE_CONFIG` or callback env vars.
     `opencode_models`) dynamically without writing `-opencode.*` entries into
     the user's global `opencode.json`.
   - Watching `<dataDir>` for `runtime-bridge.json` changes and checking `pid`
-    liveness triggers `ctx.tool.reload()` and `ctx.agent.reload()` when
-    OpenChamber starts, updates tool settings, or exits, so built-in OpenCode
-    tools and native session titles return when OpenChamber closes.
+    liveness refreshes the tools when OpenChamber starts, updates tool
+    settings, or exits: a registration that returns `dispose` is unregistered
+    and the transform is registered again with `ctx.tool.transform`;
+    `ctx.tool.reload()` is the fallback when the host returns no disposable
+    registration. Skills, commands and agents reload through their own
+    `reload()` when they change, so built-in OpenCode tools and native session
+    titles return when OpenChamber closes.
   - OpenChamber never silently edits the user's global `opencode.json`:
     `GET/POST/DELETE /api/config/external-opencode-plugin(/global-config)` and
     `ExternalOpenCodePluginBanner` in Settings let the user explicitly add or

@@ -91,7 +91,7 @@ import {
   GUEST_FILE_EDITOR_TITLE_MAX,
   isFileEditorPattern,
 } from './file-editor.ts';
-import { toolRuleIssues, toolsSchema } from './tool-presentation-schemas.ts';
+import { guestToolsSchema, toolRuleIssues } from './tool-presentation-schemas.ts';
 
 const isSafeApiPath = (value: string): boolean => {
   if (!value.startsWith('/') || value.includes('\0') || value.includes('\\') || value.includes('://')) {
@@ -472,7 +472,7 @@ const actionSchema = z.object({
   .refine((value) => value.where === 'session' || value.payload === undefined, { path: ['payload'] })
   .refine((value) => value.where === 'selection' || value.display === undefined, { path: ['display'] });
 
-const actionsSchema = z.array(actionSchema).min(1).max(GUEST_ACTIONS_MAX)
+export const actionsSchema = z.array(actionSchema).min(1).max(GUEST_ACTIONS_MAX)
   .refine((actions) => uniqueBy(actions, (action) => action.id), { message: 'action ids must be unique' });
 
 const commandSchema = z.object({
@@ -480,10 +480,10 @@ const commandSchema = z.object({
   description: z.string().trim().min(1).max(GUEST_COMMAND_DESCRIPTION_MAX).optional(),
 });
 
-const commandsSchema = z.array(commandSchema).min(1).max(GUEST_COMMANDS_MAX)
+export const commandsSchema = z.array(commandSchema).min(1).max(GUEST_COMMANDS_MAX)
   .refine((commands) => uniqueBy(commands, (command) => command.name), { message: 'command names must be unique' });
 
-const providerLogosSchema = z.record(z.string().refine(isOpenCodeProviderId), z.string().trim().refine(isGuestProviderLogoPath))
+export const guestProviderLogosSchema = z.record(z.string().refine(isOpenCodeProviderId), z.string().trim().refine(isGuestProviderLogoPath))
   .refine((logos) => {
     const count = Object.keys(logos).length;
     return count >= 1 && count <= GUEST_PROVIDER_LOGOS_MAX;
@@ -513,7 +513,7 @@ const blockSchema = z.object({
 const IPV4_HOSTNAME = /^\d+(?:\.\d+){3}$/;
 const isLinkOrigin = linkOriginValidator((value) => isApprovableOrigin(value) && !IPV4_HOSTNAME.test(new URL(value).hostname));
 
-const linksSchema = z.object({
+export const guestLinksSchema = z.object({
   action: z.enum(GUEST_LINK_ACTIONS),
   identifier: z.object({
     keys: z.array(z.string().trim().regex(GUEST_LINK_KEY)).min(1).max(GUEST_LINK_KEYS_MAX)
@@ -566,7 +566,7 @@ const waitSchema = z.object({
       required: z.literal(true).optional(),
     }).strict(),
   ).refine((params) => Object.keys(params).length <= GUEST_WAIT_PARAMS_MAX, { message: `at most ${GUEST_WAIT_PARAMS_MAX} params` }).optional(),
-  interval: z.number().int().min(WAIT_CHECK_INTERVAL_MIN).max(WAIT_CHECK_INTERVAL_MAX).optional(),
+  interval: z.number().int().min(WAIT_CHECK_INTERVAL_MIN).max(WAIT_CHECK_INTERVAL_MAX).optional(), stop: z.literal(true).optional(),
 }).strict();
 
 const waitsSchema = z.array(waitSchema).min(1).max(GUEST_WAITS_MAX)
@@ -608,8 +608,8 @@ const contributesSchema = z.object({
     .optional(),
   actions: actionsSchema.optional(),
   commands: commandsSchema.optional(),
-  tools: toolsSchema.optional(),
-  providerLogos: providerLogosSchema.optional(),
+  tools: guestToolsSchema.optional(),
+  providerLogos: guestProviderLogosSchema.optional(),
   fileEditors: fileEditorsSchema.optional(),
   sourceControl: sourceControlSchema.optional(),
   sessionEvents: z.object({
@@ -629,7 +629,7 @@ const contributesSchema = z.object({
   opencodePlugin: z.string().trim().refine(isSafeAssetPath).optional(),
   mentions: z.object({ label: z.string().trim().min(1).max(GUEST_MENTIONS_LABEL_MAX) }).strict().optional(),
   blocks: blocksSchema.optional(),
-  links: linksSchema.optional(),
+  links: guestLinksSchema.optional(),
 });
 
 const hasStatusSource = (contributes: z.output<typeof contributesSchema>): boolean => (
@@ -1016,7 +1016,7 @@ const failureFromIssue = (issue: { path: ReadonlyArray<PropertyKey>; code: strin
   if (path === 'contributes.waits' || path.startsWith('contributes.waits.')) {
     return fail('invalid-waits', issue.code === 'custom' && path === 'contributes.waits'
       ? issue.message
-      : `${fieldPath(issue.path)} is invalid: contributes.waits lists 1 to ${GUEST_WAITS_MAX} entries with a unique kebab-case id, a title of 1 to ${GUEST_WAIT_TITLE_MAX} characters, a description of 1 to ${GUEST_WAIT_DESCRIPTION_MAX}, up to ${GUEST_WAIT_PARAMS_MAX} params of type ${GUEST_WAIT_PARAM_TYPES.map((type) => `"${type}"`).join(', ')}, and an optional interval of ${WAIT_CHECK_INTERVAL_MIN} to ${WAIT_CHECK_INTERVAL_MAX} ms.`);
+      : `${fieldPath(issue.path)} is invalid: contributes.waits lists 1 to ${GUEST_WAITS_MAX} entries with a unique kebab-case id, a title of 1 to ${GUEST_WAIT_TITLE_MAX} characters, a description of 1 to ${GUEST_WAIT_DESCRIPTION_MAX}, up to ${GUEST_WAIT_PARAMS_MAX} params of type ${GUEST_WAIT_PARAM_TYPES.map((type) => `"${type}"`).join(', ')}, an optional interval of ${WAIT_CHECK_INTERVAL_MIN} to ${WAIT_CHECK_INTERVAL_MAX} ms, and optional stop: true.`);
   }
   if (path.startsWith('contributes.integration')) {
     return fail(

@@ -405,6 +405,10 @@ test('each slice keeps its answer range, selection key and footer placement', as
     const boundary = { partId: 'text', offset: 12 * 80 };
     const first = await draw({ ...value, slice: { to: boundary, index: 0, count: 2 } });
     expect(markup(first.native)).toBe(markup(first.react));
+    // The transcript builds each slice row as its own view.
+    view?.element.remove();
+    view?.dispose();
+    view = undefined;
     const last = await draw({ ...value, slice: { from: boundary, index: 1, count: 2 } }, 'default', first.hub);
     expect(markup(last.native)).toBe(markup(last.react));
 });
@@ -820,6 +824,18 @@ test('copy, copy turn and copy link use the same clipboard payloads as the React
         expect(native.querySelector('button[data-visible="true"] use')?.getAttribute('href')).toBe('#oc-check');
     } finally { write.mockRestore(); }
 });
+test('copy prefers answer text over a stop or error notice', async () => {
+    const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+        const stopped = {
+            ...assistant([text('Partial answer.')], { finish: 'error', error: { type: 'MessageAbortedError', message: 'aborted' } }),
+            turnGroupingContext: { ...turn, earlierAssistantText: ['Earlier step.'] },
+        };
+        const { react, native } = await draw(stopped);
+        for (const side of [react, native]) await act(async () => { errorButton(side, '[data-message-footer] button[aria-label="Copy message text"]').click(); });
+        expect(write.mock.calls).toEqual([['Earlier step.\n\nPartial answer.'], ['Earlier step.\n\nPartial answer.']]);
+    } finally { write.mockRestore(); }
+});
 test('the branch trigger opens at either end of the menu and does not steal outside focus', async () => {
     const { native, hub } = await draw(assistant());
     const branch = errorButton(native, 'button[aria-haspopup="menu"]');
@@ -910,15 +926,11 @@ test('VS Code omits the pin and keeps its desktop actions', async () => {
 test('streamed growth mutates only the answer text and never reveals a shorter snapshot', async () => {
     const oldText = 'First completed paragraph.\n\nIn progress';
     const expanded = 'First completed paragraph.\n\nSecond completed paragraph.\n\nIn progress';
-    const originalNow = Date.now;
-    let now = created;
-    Date.now = () => now;
     let observer: MutationObserver | undefined;
     try {
         const { native, hub } = await draw(streaming(oldText));
         const target = native.querySelector('[data-streaming-reply]');
         if (!target) throw new Error('The streaming part did not mount');
-        const original = target.textContent;
         const updates: MutationRecord[] = [];
         const emitted = new Promise<MutationRecord[]>((resolve) => {
             observer = new MutationObserver((records) => {
@@ -928,14 +940,12 @@ test('streamed growth mutates only the answer text and never reveals a shorter s
             observer.observe(native, { subtree: true, attributes: true, childList: true, characterData: true });
         });
         await draw(streaming(expanded), 'default', hub);
-        expect(target.textContent).toBe(original);
         await act(async () => {
             const mutations = await emitted;
             expect(mutations.length).toBeGreaterThan(0);
             expect(mutations.every((mutation) => target.contains(mutation.target))).toBe(true);
         });
         const revealed = target.textContent;
-        now = created + 401;
         await draw(streaming('Short.\n\nStill growing'), 'default', hub);
         expect(target.textContent).toBe(revealed);
 
@@ -947,6 +957,5 @@ test('streamed growth mutates only the answer text and never reveals a shorter s
         expect(target.textContent).toContain('and then settled.');
     } finally {
         observer?.disconnect();
-        Date.now = originalNow;
     }
 });

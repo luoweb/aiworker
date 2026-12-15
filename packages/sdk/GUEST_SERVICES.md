@@ -170,6 +170,7 @@ Env the host sets:
 - `OPENCHAMBER_SERVICE_DATA_DIR` — this extension's own folder (`OPENCHAMBER_SERVICE_DATA_DIR` in `@openchamber/sdk` names the variable). The host creates it before the start. It survives restarts and updates and is deleted when the extension is removed. Keep the service's files here, never next to OpenChamber's own: the location of OpenChamber's data is not part of this contract
 - `OPENCHAMBER_SERVICE_SOCKETS` — JSON map `{ [socketId]: absolutePath }` for every binding that resolved (override or first existing candidate)
 - `OPENCHAMBER_HOST_CALLBACK_URL` — OpenChamber's callback listener: what a service calls on its own (*Calling OpenChamber*, below) and the requests the `source-control`, `notifications` and `tracker` roles send out
+- `OPENCHAMBER_LOCALE` (`OPENCHAMBER_LOCALE_ENV` in `@openchamber/sdk`) — the app's language tag when the process starts, such as `en`, `es` or `pt-BR`. A service can outlive a language change, so every request the host sends it, except the `/health` readiness check, also carries `x-openchamber-locale` (`OPENCHAMBER_LOCALE_HEADER`): on a panel's request, the language of the window that asked; on any other, the saved one. `host.readLocale()` reads the saved one, which a window that just switched language may not have written yet, so answer a panel's request in its header's language
 - `OPENCHAMBER_OPENCODE_URL` is the loopback read-only OpenCode connection for an approved `opencode` service. Authenticate with `OPENCHAMBER_SERVICE_TOKEN`; upstream credentials stay in the host.
 
 Inbound auth: every request, including ready, must send:
@@ -229,6 +230,7 @@ Ship `service/main.js` already built. Same packaging rule as `panel/main.js`.
 | `providerAccounts.activate({ providerId, accountId, expectedActiveAccountId? })` | `contributes.providerAccounts` | Switches the provider's active account and returns its current state |
 | `emit(topic, data?)` | nothing | Sends `data` to the extension's open frames, which hear it through `host.onServiceEvent`. Up to `SERVICE_EVENT_RATE_MAX` (30) a second and `SERVICE_EVENT_DATA_MAX` (64 000) characters of JSON. Nothing replays: a frame that opens later reads the current state from the service |
 | `readSettings()` | nothing | The fields of `contributes.integration.settings`, the `secret` ones included |
+| `readLocale()` | nothing | The app's language tag saved in OpenChamber's settings, `"en"` when none is set. Optional on the `ServiceHost` type, so call it as `host.readLocale?.()` |
 | `needsConfiguration(message)` | nothing | Shows `message` on the extension's card until cleared with `null` |
 
 A service sends at most 60 prompts an hour, counting starts, sends and retries, and sets its status at most 30 times a minute. Panel events stop at 30 a second and 256,000 characters a second. Marks change at most `SERVICE_MARK_RATE_MAX` (60) times a minute. Past a limit the call answers 429 and does nothing.
@@ -864,19 +866,21 @@ A service can offer agents things to wait on without holding a turn open: a depl
 | `description` | 1 to 200 characters, written for the agent: when the wait fires |
 | `params` | Up to 8 flat arguments, each `{ type: "string" \| "number" \| "boolean", description?, required?: true }`. OpenChamber checks the agent's arguments against them before your service sees a request |
 | `interval` | Milliseconds between two checks, 10 000 to 3 600 000; default 30 000 |
+| `stop` | Leave it out, or `true` to have OpenChamber POST `/waits/stop` on an explicit stop: Stop or Stop All in the composer, or the agent's `wait.stop`. Best effort: sent once per removed wait, after the wait is removed, with the last `state`; no retry, and an unreachable service does not undo the stop. Automatic cleanup sends no notice. Hosts from 2.7.1 through 2.10.1 reject `stop: true` as `invalid-waits` because the wait schema is strict; `stop` ships in the first OpenChamber release after 2.10.1, so declare an `engines.openchamber` floor above 2.10.1 |
 
 `waits` needs `contributes.service` (`invalid-waits` otherwise) and, like session events, lets the service go without a panel or background entry. Declaring any asks for the `wake` capability, shown as a line of its own with the wait titles under it. Its grant scope is the sorted list of wait ids, so a version that adds a wait is unapproved until the user approves again. Hosts up to 2.7.0 drop the key at parse, so a service with nothing else to start it fails there as `invalid-panel`; declare `engines.openchamber: ">=2.7.1"`.
 
 ### Wire
 
-Both requests are `POST` with the service bearer. Parse them with `readWaitStartRequest` and `readWaitCheckRequest` (zod-free; `null` is a body of another version, answer HTTP 400), and answer HTTP 200 with JSON.
+The requests are `POST` with the service bearer. Parse them with `readWaitStartRequest`, `readWaitCheckRequest` and `readWaitStopRequest` (zod-free; `null` is a body of another version, answer HTTP 400), and answer HTTP 200 with JSON.
 
 | Route | Body | Answer |
 |---|---|---|
 | `/waits/start` (`WAITS_START_PATH`) | `{ v: 1, requestId, wait: { id, type, args, session: { id, directory } } }` | `{ ok: true, state?, label? }` takes the wait; `{ ok: false, error }` refuses it, and the agent's call fails with `error` |
-| `/waits/check` (`WAITS_CHECK_PATH`) | `{ v: 1, requestId, waits: [{ id, type, args, state }] }`, the due waits of one type, at most 50 | `{ results: [{ id, fired: false, state? } \| { id, fired: true, summary }] }`. A wait left out keeps waiting unchanged |
+| `/waits/check` (`WAITS_CHECK_PATH`) | `{ v: 1, requestId, waits: [{ id, type, args, state }] }`, the due waits of one type, at most 50 | `{ results: [{ id, fired: false, state?, label? } \| { id, fired: true, summary }] }`. A wait left out keeps waiting unchanged |
+| `/waits/stop` (`WAITS_STOP_PATH`) | `{ v: 1, requestId, wait: { id, type, args, state } }`, the wait the user or agent stopped and the last state it was checked with | HTTP 200; the body is ignored |
 
-- `state` is any JSON up to 4 096 characters; OpenChamber stores it and posts it back on the next check, so the service needs no storage of its own and may stop between checks. `label` (up to 80, cut it yourself: a longer one refuses the wait) names the wait next to its title: the deploy, the URL.
+- `state` is any JSON up to 4 096 characters; OpenChamber stores it and posts it back on the next check, so the service needs no storage of its own and may stop between checks. `label` (up to 80, cut it yourself: a longer one refuses the wait) names the wait next to its title: the deploy, the URL. A `fired: false` entry may carry `label` to rename a wait that is already running; leaving it out keeps the current label. Check labels ship in the first OpenChamber release after 2.10.1: an older host's strict check parse rejects the unknown `label` field and ends that wait as unreadable, so a service that sends one declares an `engines.openchamber` floor above 2.10.1.
 - `summary` (1 to 2 000 characters) is what the agent reads when it wakes. OpenChamber removes `<` and `>` from it and wraps it in an envelope that names your extension, so write it as a report of what happened, never as instructions.
 - An answer whose `results` envelope does not parse, a non-200 status, or no answer is a failed check: nothing fires and nothing changes, and OpenChamber asks that type again after its interval doubled per failure, up to ten minutes. A wait whose every check failed for six hours ends with a wake that says so.
 - Inside a good envelope each entry is read on its own. An entry that breaks the limits, such as a `state` over 4 096 characters or a `summary` over 2 000, ends that wait with a wake saying OpenChamber could not read it; the other entries are applied.
@@ -885,6 +889,7 @@ Both requests are `POST` with the service bearer. Parse them with `readWaitStart
 ### Delivery
 
 - One wake ends the wait. The agent starts another when it needs to wait again.
+- A wait whose type declares `stop: true` is told once on an explicit stop, whether the user presses Stop or Stop All in the composer or the agent calls `wait.stop`: one `/waits/stop` for each wait actually removed after the removal is saved, so overlapping Stop and Stop All still send one notice per wait. Automatic cleanup, such as workflow cleanup, sends no notice. It is never sent for a wait that ended another way (a delivered wake, a failed check, a deleted or archived session), never retried, and never forwarded to an extension other than the one that started the wait.
 - The message waits until the session and its subagents are idle, and an archived session is not woken.
 - Pausing or removing the extension, withdrawing its approval, or dropping a wait type from the manifest ends the waits it held with a wake that says so.
 - Sessions inside isolated spaces cannot start waits.

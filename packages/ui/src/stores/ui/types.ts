@@ -12,6 +12,7 @@ import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextZone, ContextZonePlacement, MovedZoneViews, RailDock } from '@/lib/workspace/zones';
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
 import type { CommentLocationRequest } from '@/lib/commentLocation';
+import type { UpstreamKey } from '@/lib/locations/location';
 import type { StateCreator } from 'zustand';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
@@ -49,6 +50,7 @@ export type ContextPanelTab = {
   mode: ContextPanelMode;
   targetPath: string | null;
   targetDirectory: string | null;
+  targetSessionId: string | null;
   dedupeKey: string;
   label: string | null;
   sessionTitleFallback: string | null;
@@ -65,6 +67,7 @@ export type ContextPanelTabDescriptor = {
   mode: ContextPanelMode;
   targetPath?: string | null;
   targetDirectory?: string | null;
+  targetSessionId?: string | null;
   dedupeKey?: string | null;
   label?: string | null;
   sessionTitleFallback?: string | null;
@@ -250,6 +253,7 @@ export interface UIStore {
   customProviderLogos: Record<string, CustomProviderLogo>;
   recentModels: Array<{ providerID: string; modelID: string }>;
   lastSelectedModel: string | undefined;
+  lastSelectedModelOrigin: { model: string; upstream: UpstreamKey } | undefined;
   recentAgents: string[];
   favoriteAgents: string[];
   recentEfforts: Record<string, string[]>;
@@ -547,7 +551,7 @@ export interface UIStore {
   setModelProvidersCollapsed: (providerIDs: string[], collapsed: boolean) => void;
   isFavoriteModel: (providerID: string, modelID: string) => boolean;
   addRecentModel: (providerID: string, modelID: string) => void;
-  setLastSelectedModel: (providerID: string, modelID: string) => void;
+  setLastSelectedModel: (providerID: string, modelID: string, directory: string | null) => void;
   addRecentAgent: (agentName: string) => void;
   toggleFavoriteAgent: (agentName: string) => void;
   addRecentEffort: (providerID: string, modelID: string, variant: string | undefined) => void;

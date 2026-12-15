@@ -280,7 +280,7 @@ describe('dispatch results runtime', () => {
         id: expect.stringMatching(/^msg_[0-9a-f]{12}[A-Za-z0-9]{14}$/),
         text: expect.stringContaining('Toolbar fixed'),
         description: 'Fix the toolbar',
-        metadata: { source: 'openchamber-session', sessionID: 'ses_child', state: 'completed', title: 'Fix the toolbar' },
+        metadata: { source: 'openchamber-session', sessionID: 'ses_child', state: 'completed', title: 'Fix the toolbar', assignment: { id: 'msg_u11', started: 11, ended: 30 } },
         delivery: 'steer',
         resume: true,
       })]);
@@ -455,7 +455,7 @@ describe('dispatch results runtime', () => {
     openCode.state.active = Object.fromEntries(followers.filter((entry) => !entry.awaitingTurn).map((entry) => [entry.sessionId, { type: 'busy' }]));
     openCode.state.records.ses_child.push(idle('succeeded', 5), user(11));
 
-    await expect(runtime.register({ parentSessionId: 'ses_other', sessionId: 'ses_new', dispatchedAt: 500 })).rejects.toThrow('too many');
+    await expect(runtime.register({ parentSessionId: 'ses_other', sessionId: 'ses_new', dispatchedAt: 500 })).rejects.toThrow('too many saved result subscriptions (limit: 200 across all parent sessions). OpenChamber could not find an idle session that had answered and could give up its place');
     expect(await storedIds(dataDir)).toHaveLength(200);
 
     openCode.state.records.ses_child.push(assistant('Child answer', 12), idle('succeeded', 13));
@@ -471,7 +471,7 @@ describe('dispatch results runtime', () => {
     openCode.fetchImpl.mockImplementation((url, init) => (new URL(url).pathname === '/api/session/active' ? json({ error: 'down' }, 503) : serve(url, init)));
     const { runtime } = await createRuntime({ dataDir, openCode });
 
-    await expect(runtime.register({ parentSessionId: 'ses_parent', sessionId: 'ses_child', dispatchedAt: 500 })).rejects.toThrow('too many');
+    await expect(runtime.register({ parentSessionId: 'ses_parent', sessionId: 'ses_child', dispatchedAt: 500 })).rejects.toThrow('limit: 200 across all parent sessions). OpenChamber could not find an idle session that had answered and could give up its place, or could not read which sessions were active');
     expect(await storedIds(dataDir)).toHaveLength(200);
   });
 
@@ -655,6 +655,7 @@ describe('dispatch results runtime', () => {
         const { openCode, sent } = await start({ ownWorkSources: sourcesOf(state) });
         openCode.state.jobs = jobs;
         await sent(1);
+        expect(openCode.state.synthetic[0].metadata.wakesLead).toBe(true);
       }
     });
 
@@ -732,6 +733,7 @@ describe('dispatch results runtime', () => {
       asking.openCode.state.active.ses_child = { type: 'running' };
       state.asking = 'ses_child';
       await asking.sent(1);
+      expect(asking.openCode.state.synthetic[0].metadata.wakesLead).toBe(true);
     });
 
     it('keeps watching after the 30-minute note, also after a restart, and says once when the work ended without waking the child', async () => {
@@ -975,6 +977,7 @@ describe('dispatch results runtime', () => {
       end(waitingOnVerify, 'Started verify, a long answer');
       await reaches('ses_parent', 1);
       expect(sentTo('ses_parent')[0]).toMatchObject({ resume: false, metadata: { state: 'completed', status: 'waiting' } });
+      expect(sentTo('ses_parent')[0].metadata.wakesLead).toBeUndefined();
       expect(sentTo('ses_parent')[0].text).toContain('Status: waiting\nVerify is running\nWaiting for: bun run verify (about 20 min)');
       expect(sentTo('ses_parent')[0].text).toContain('session.messages for ses_child');
       expect(sentTo('ses_parent')[0].text).not.toContain('a long answer');
@@ -982,6 +985,17 @@ describe('dispatch results runtime', () => {
       await settle();
       expect(sentTo('ses_child')).toEqual([]);
       expect(sentTo('ses_parent')).toHaveLength(1);
+    });
+
+    it('holds a waiting note while the parent runs, so landing in its run cannot start another turn', async () => {
+      const { end, sentTo, reaches, openCode } = await start();
+      openCode.state.active = { ses_parent: { type: 'busy' } };
+      end(waitingOnVerify, 'Started verify');
+      await settle();
+      expect(sentTo('ses_parent')).toEqual([]);
+      openCode.state.active = {};
+      await reaches('ses_parent', 1);
+      expect(sentTo('ses_parent')[0]).toMatchObject({ resume: false, metadata: { status: 'waiting' } });
     });
 
     it('checks in with the child, and not the parent, when the wait runs past its estimate', async () => {
@@ -1102,6 +1116,7 @@ describe('dispatch results runtime', () => {
       await reaches('ses_parent', 4);
       expect(sentTo('ses_parent').map((message) => message.resume)).toEqual([false, false, false, true]);
       expect(sentTo('ses_parent')[3].text).toContain('Status: waiting\nVerify is running\nWaiting for: bun run verify (about 20 min)\n\nIt has been waiting for 0 minutes on: bun run verify. 2 check-ins with it did not end the wait');
+      expect(sentTo('ses_parent')[3].metadata.wakesLead).toBe(true);
       await settle();
       expect(sentTo('ses_child')).toHaveLength(2);
       expect(sentTo('ses_parent')).toHaveLength(4);
@@ -1209,7 +1224,7 @@ describe('dispatch results runtime', () => {
 
       sources.asking = 'ses_child';
       await reaches('ses_parent', 2);
-      expect(sentTo('ses_parent')[1]).toMatchObject({ resume: true, metadata: { status: 'waiting' } });
+      expect(sentTo('ses_parent')[1]).toMatchObject({ resume: true, metadata: { status: 'waiting', wakesLead: true } });
       expect(sentTo('ses_parent')[1].text).toContain('Status: waiting\nVerify is running\nWaiting for: bun run verify (about 20 min)\n\nSomething it runs waits on an answer or an approval right now.');
       await settle();
       expect(sentTo('ses_parent')).toHaveLength(2);
