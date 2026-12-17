@@ -276,9 +276,6 @@ const measuredRowHeights = {
 } satisfies Record<RowSizeKind, number>;
 
 const STICKY_HEADER_OFFSET = 32;
-const STICKY_FADE_MAX_SIZE = 52;
-const STICKY_FADE_MIN_SIZE = 36;
-const STICKY_FADE_CLEAR_MAX_SIZE = 28;
 
 const favoriteSortId = (entry: ModelPickerEntry) => `${entry.providerID}:${entry.modelID}`;
 const PROVIDER_SORT_PREFIX = 'provider:';
@@ -410,7 +407,6 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const listboxId = React.useId();
   const optionId = (index: number) => `${listboxId}-option-${index}`;
-  const stickyFadeSizeRef = React.useRef(0);
   const keyboardOwnsSelectionRef = React.useRef(false);
   const lastMousePositionRef = React.useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = React.useRef(false);
@@ -637,6 +633,7 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
     getItemKey: (index) => rows[index]?.key ?? index,
     overscan: 8,
     scrollMargin,
+    // A row scrolled into view keeps the section caption that precedes it in view.
     scrollPaddingStart: stickyHeaders ? STICKY_HEADER_OFFSET : 0,
     rangeExtractor,
     observeElementRect: (instance, callback) => observeElementRect(instance, (rect) => {
@@ -779,35 +776,6 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
       onEscape?.();
     }
   }, [disabled, leadingAction, moveSelection, navigation, onActiveKeyDown, onEscape, onSelect, onVariantKey, selectionStore, trailingAction]);
-
-  const syncStickyFade = React.useCallback((scroller: HTMLElement) => {
-    const hasTopScroll = scroller.scrollTop > 1;
-    const fadeSize = hasTopScroll
-      ? Math.min(STICKY_FADE_MIN_SIZE + scroller.scrollTop, STICKY_FADE_MAX_SIZE)
-      : 0;
-    stickyFadeSizeRef.current = fadeSize;
-    const fadeRoot = scroller.closest<HTMLElement>('.oc-sticky-fade-root');
-    fadeRoot?.style.setProperty('--scroll-shadow-top-size', `${fadeSize}px`);
-    fadeRoot?.style.setProperty(
-      '--scroll-shadow-top-clear-size',
-      `${Math.min(Math.max(fadeSize - 8, 0), STICKY_FADE_CLEAR_MAX_SIZE)}px`,
-    );
-  }, []);
-
-  const blockStickyFadeInteraction = React.useCallback((
-    event: React.MouseEvent<HTMLDivElement> | React.PointerEvent<HTMLDivElement>,
-  ) => {
-    if ((event.target as Element).closest('[data-overlay-scrollbar-thumb], [data-model-picker-sticky-header]')) return;
-    if (event.type === 'click' && event.detail === 0) return;
-    const eventY = event.clientY - event.currentTarget.getBoundingClientRect().top;
-    if (eventY >= stickyFadeSizeRef.current) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  React.useLayoutEffect(() => {
-    if (stickyHeaders && scrollRef.current) syncStickyFade(scrollRef.current);
-  }, [stickyHeaders, syncStickyFade, rows]);
 
   const captionClassName = sheetCaptions
     ? 'typography-micro font-semibold uppercase tracking-wider'
@@ -1182,26 +1150,18 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
       <div className={sectionRail ? cn('flex min-h-0', maxHeightClassName) : 'contents'} style={sectionRail ? maxHeightStyle : undefined}>
         {sectionRail ? <ModelPickerSectionRail sections={rail.sections} activeSectionKey={rail.activeSectionKey} ariaLabel={labels.list} onJump={rail.jumpToSection} onReorderProvider={providerSortingEnabled && !disabled ? reorderProviderIds : undefined} /> : null}
         <div
-          className="oc-sticky-fade-root relative flex min-h-0 min-w-0 flex-1"
-          // SAFETY: these custom properties configure the viewport-owned edge fade.
-          style={stickyHeaders ? { '--scroll-shadow-top-size': '0px' } as React.CSSProperties : undefined}
+          className="relative flex min-h-0 min-w-0 flex-1"
           onPointerDownCapture={(event) => {
             if (sectionRail && event.target instanceof Element && event.target.closest('[data-overlay-scrollbar-thumb]')) rail.clearPinned();
-            if (stickyHeaders) blockStickyFadeInteraction(event);
           }}
-          onClickCapture={stickyHeaders ? blockStickyFadeInteraction : undefined}
-          onContextMenuCapture={stickyHeaders ? blockStickyFadeInteraction : undefined}
           onWheel={sectionRail ? rail.clearPinned : undefined}
           onTouchMove={sectionRail ? rail.clearPinned : undefined}
         >
           <ScrollableOverlay
             ref={attachScroller}
-            useScrollShadow
-            scrollShadowSize={12}
             outerClassName={sectionRail ? 'min-h-0 flex-1' : maxHeightClassName}
-            className="oc-sticky-fade-scroller overlay-scrollbar-target--no-gutter"
+            className="overlay-scrollbar-target--no-gutter"
             style={sectionRail ? undefined : maxHeightStyle}
-            onScroll={stickyHeaders ? (event) => syncStickyFade(event.currentTarget) : undefined}
           >
             {sortableIds.length > 0 ? (
               <DndContext
@@ -1228,18 +1188,6 @@ export const ModelPickerList: React.FC<ModelPickerListProps> = ({
               </DndContext>
             ) : list}
           </ScrollableOverlay>
-          {stickyHeaders && rail.stuckSectionKey ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              data-model-picker-sticky-header="true"
-              onClick={() => rail.stuckSectionKey && toggleSection(rail.stuckSectionKey)}
-              className={cn('oc-sticky-fade-overlay absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-3 py-1.5 text-start text-muted-foreground', captionClassName)}
-            >
-              {renderSectionIdentity(rail.stuckSectionKey)}
-            </button>
-          ) : null}
         </div>
       </div>
 
