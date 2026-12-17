@@ -240,10 +240,9 @@ A read-only chat (a subagent session, an archived space) mounts no composer,
 so `ChatContainer` mounts `PermissionDock` and `FormDock` itself above the
 read-only banner. A subagent's requests then show in its own chat and in its
 parent's; both read the same store entries, so answering in one clears the
-other. The parent finds the subagent through the directory store's session
-list, which is why trimming that list never drops a session with a pending
-request and never drops the newest session first (session ids descend with
-time; the reducer trims by creation time).
+other. The parent follows session ancestry across directories. When the
+composer or transcript has two forms with the same ID, each card keeps its
+own session, answer draft and reply target.
 
 The read-only banner also carries, as its top rows, every composer row that
 says what the session waits on or runs (`ReadOnlySessionRows`: trust pause,
@@ -806,6 +805,12 @@ with it when the user switches drafts or closes the composer, an app write
 made meanwhile builds on it, and after a switch what the input method types
 is not saved under the new draft.
 
+On iOS, tapping Send blurs the editor and commits the input method. A native
+keyboard-hide intent can arrive before the editor reads the committed text.
+Collapsing then unmounts the editor, so Send or Queue ends without acting.
+Both actions keep the editor mounted during that read. Native keyboard hide
+waits for the holds to end; hosted mobile uses the idle collapse after blur.
+
 A draft switch is held as the whole new draft, not as a change mapped through
 the composition: what the input method types after the switch belongs to the
 draft that was left, and mapped, its last word would land in the new one. The
@@ -992,7 +997,11 @@ the row's head states the file and line it anchors to.
   content below them. A cancelled exit leaves a popup that reopened mounted.
 - Non-interactive history-search padding retains field focus; otherwise a press
   inside the panel can close it before its pointer interaction finishes.
-- Mobile dictation submit holds the editor until send assembly settles. Expansion
+- An accepted mobile dictation submit holds the editor until send assembly
+  settles. Ordinary Send and Queue have separate holds while they read the
+  last editor input. Dictation cleanup can release only its own hold.
+  A native keyboard-hide intent waits for the last hold, and renewed editor
+  focus cancels that deferred collapse. Expansion
   and overlay-close focus holds bridge delayed React focus state, while the DOM's
   focused field prevents an idle collapse from unmounting an active editor.
 - Overlay close uses a count because portal nodes can still exist during layout
@@ -1088,7 +1097,9 @@ caret). There are no thumbnails above the input.
   (`MessageFilesDisplay`, compact) of tiles of one height, images as
   thumbnails and files as small pages: the name on up to two lines, then the
   type and the size when the part carries it, scrolled sideways when they
-  do not fit. Everything else the message carries is its chip in the text.
+  do not fit. A visible prose chip that opens a non-image file replaces its
+  tile. Images keep their thumbnails, and a citation clipped by collapse
+  leaves the file reachable from its tile.
 An Android image paste arrives from the input method rather than from a paste event, because
 a WebView declares no content types on its `EditorInfo` and the IME refuses the paste before
 the page can hear about it. The Capacitor Android shell declares image content on the editor
@@ -1101,7 +1112,7 @@ to read the declaration again when the composer takes focus, since the IME reads
 element takes focus and that can be before the report arrives. The paste handler re-checks
 focus as a backstop for that window. Every other runtime pastes images through `handlePaste` unchanged, and an IME
 without content insertion keeps refusing.
-With the profile setting `savePastedImagesAsFiles` on, pasted, dropped and
+With `attachmentSaveMode` set to `pasted-images` or `all`, pasted, dropped and
 picked images (`attachFilesWithCitation`, `attachFiles`) attach with an
 ordinary `[name]` citation and stay in the draft; nothing is written while the
 user composes. Send or Queue writes each into a new folder under OpenCode's own
@@ -1109,6 +1120,10 @@ temp folder (`saveAttachmentsHeldForSend`, through
 `opencodeClient.writeOpenCodeTempFiles`: `GET /api/info` names the folder,
 `POST /api/experimental/fs/write` writes it), so the model, a subagent or a tool
 reads the file by path; OpenCode's agents may read that folder without asking.
+The legacy pasted-image choice maps to `pasted-images` or `none`. A value
+stored in `preferences.json` is converted before profile filtering and kept
+in that file on the next settings write. Older builds receive only the legacy
+image switch in both settings files: `all` falls back to saving images alone.
 `imageSaveModeForModel` picks one of three cases when the image lands. A model
 whose metadata lists no `image` input gets only the path note, since it could
 not read the attachment (#5087): the image is held with `saveOnSend:
@@ -1120,7 +1135,7 @@ A HEIC the bundled decoder cannot read (Apple's HDR gain-map photos) goes as
 its path note only in both cases, since providers refuse HEIC image parts, and
 so does an image too large to attach inline (over 10 MB). A
 write that fails at Send stops the send with a toast naming the file and keeps
-the draft. With the setting off the image attaches as an image, and the send
+the draft. With both off the image attaches as an image, and the send
 step below covers a text-only model.
 The browser annotation screenshot and comment-field image pastes keep
 attaching. The bytes go through the active runtime's OpenCode route (the
@@ -1452,13 +1467,15 @@ paragraph at once and replaces the `DIV` with its own line, so everything the
 keyboard writes after the first paragraph break lands in a detached node and
 never reaches the draft. Since 6.44 `@codemirror/view` reads such a paragraph
 one frame later, with the rest of its batch, and reads it early when the editor
-updates within that frame. A temporary Bun patch
-(`bun-patches/@codemirror%2Fview@6.44.2.patch`) also reads it early instead of
-dropping it when the editor takes focus or reads its layout within that
-frame. It applies to every CodeMirror view on iOS, not only the composer. When
-bumping `@codemirror/view`,
-carry the patch over and rerun `editor/__tests__/iosNativeParagraph.test.ts`;
-remove it once a CodeMirror release fixes this. The upstream report is
+updates within that frame. The patch at
+`bun-patches/@codemirror%2Fview@6.44.3.patch` preserves the paragraph when the
+editor takes focus or reads its layout within that frame. It applies to every
+CodeMirror view on iOS. When bumping `@codemirror/view`, port both the ESM and
+CommonJS hunks and update the versioned patch key in `package.json` and
+`bun.lock`. The Nix cache takes its patch keys from `package.json` and resolves
+packages from `bun.lock`. Run `editor/__tests__/iosNativeParagraph.test.ts` and
+check multi-paragraph dictation on an iPhone with the final build. Remove the
+patch once a CodeMirror release fixes this. The upstream report is
 https://code.haverbeke.berlin/codemirror/dev/issues/1780; CodeMirror's GitHub
 repositories are an archived mirror.
 
@@ -2183,11 +2200,6 @@ chip's own remove button, shown on hover and always on a touch screen, drops
 only the screenshot: the row keeps its comment and selection, and its prompt
 says `Screenshot: not attached`.
 
-### Why a sent message keeps its image and file previews
-
-Every other attachment shows in a sent message only as its chip, but images
-and files keep their strip: people rely on the quick look at what they sent.
-
 ## Paste routing
 
 On Linux, a middle-click paste belongs to the editable field or terminal under
@@ -2751,10 +2763,11 @@ found only when their text appears once in the message.
 
 A quote taken inside a page the agent showed (`openchamber_render`) has `page: { partId }` in its anchor: its text stream is the page's body, measured and re-found inside the page's frame. The layer does not paint those marks; it publishes them, asks for reveals and hears clicks through `message/pageQuoteBridge.ts` (see `message/parts/DOCUMENTATION.md`).
 
-The selection menu's thumbs-up attaches a normal `chat-quote` draft to the
-column's published comment scope, including an expanded BTW composer. Its
-comment uses the trimmed `selectionApprovalText` setting, falling back to
-`Sounds good`. Existing drafts, attachments and linked references stay in place;
+The selection menu's quick replies attach a normal `chat-quote` draft to the
+column's published comment scope, including an expanded BTW composer. Each
+button comes from the `selectionQuickReplies` setting and uses its own trimmed
+prompt as the draft comment; entries with a blank prompt render nothing. Existing
+drafts, attachments and linked references stay in place;
 the user sends them together through the normal Send action. The shortcut
 focuses the composer on desktop and does not request keyboard focus on mobile.
 
