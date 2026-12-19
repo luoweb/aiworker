@@ -295,7 +295,9 @@ own change; until then this copy follows pr-watch line for line.
 Running a script with tools and no model is OpenCode's Code Mode, and
 OpenChamber has no executor of its own for it. An OpenCode code automation
 runs exactly that on a trigger, with the session's permission rules, a
-30-second and 32 KB cap per run, and state kept between runs. The script is
+30-second and 32 KB cap per run, and state kept between runs. OpenCode 2.6
+removed the default execution limit, so we set `timeout` on creation from
+2.6 onward. Earlier versions enforce 30 seconds themselves. The script is
 wrapped (`wrapScript`) so the agent writes a plain check: its own `return`
 ends a run, a non-empty string or `{ wake }` becomes OpenCode's `done` with
 the wake text in `state.wake`, and `{ state }` is kept under `state.s`. A
@@ -349,5 +351,9 @@ A background subagent or an `ownWork` session with result delivery wakes its
 parent with its result. Telling the parent to wait again after every wake led
 it to arm redundant timers. The `wait.start` description, timer reply and
 fired-wake footer say to start another wait only for something still pending
-that will not wake the session itself. A child report leaves running timers in
-place; they may be waiting on an independent event.
+that will not wake the session itself, and the shared session guidance names
+background subagents and `ownWork` sessions at the wait instruction itself. The
+timer reply arrives when the timer already runs, so it names the new wait's
+`waitId` for `wait.stop` in case the timer only watches such a child; without
+the id the agent would stop every wait of the session. A child report leaves
+running timers in place; they may be waiting on an independent event.

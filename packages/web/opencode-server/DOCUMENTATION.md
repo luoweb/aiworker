@@ -37,6 +37,26 @@ The web server owns starting and stopping it. `lib/opencode/env-runtime.js` reso
 
 ## Decisions
 
+### Why SQLite caches only prepared statements
+
+The Node SQLite client uses Effect's cache, whose completed lookup fibers keep their caller's spans and stack frames. A new SQL shape can then retain the entire conversation that produced it. In a Linux Electron replay with 2,220 seeded messages, live heap grew by about 81 MiB per turn. The web and desktop bundles replace only the two cached lookups with a connection-local LRU of synchronous statements. Uncached preparation, SQL errors, capacity and expiration stay with the driver's rules. When upgrading `@effect/sql-sqlite-node` or Effect, check whether a completed lookup still retains its fiber before removing the rewrite.
+
+### Why Code Mode publishes a child ID before the tool returns
+
+OpenCode 2.6 omits the child ID in `toolCalls` and discards nested progress.
+The user needs that ID to answer a page or secret request while the script
+waits. `chatCardsPlugin` marks the foreground call context only after it
+has attached `metadata.openchamberCallID` to the matching row by call key.
+Render and secret cards need the full input, including HTML longer than
+the normal preview. Refuse a card that would exceed the row budget before
+starting it. Keep its ID when the result arrives, even when the script
+discards the result. The plugin runtime advertises this support only in
+the bundle. On upgrades check both the live progress and final metadata.
+
+### Why session assets use the session's location
+
+The bundle defaults `session_asset` to on while respecting explicit config and environment overrides. OpenCode 2.6 checks the flag in `global.config`, which starts another copy of every local MCP server just to list images. `scopeSessionAssets` resolves it in the session's own location. The rewrite shares Bun's one load hook for the session handler with conversation rewind. External servers decide their own flag.
+
 ### Why plugin secrets resolve inside the bundled OpenCode loader
 
 OpenCode originally only passes plugin `ctx.options` from config text, which forced a secret into a `{file:…}` reference and a plaintext file on disk. The bundler's `pluginOptionsPlugin` now wraps the loader's option handoff with a module-local import: minimal markers stay in `opencode.managed.json`, the plugin directory identity and plugin id do not change, and the values live only in OpenChamber and OpenCode memory and the OS-protected vault. The marker carries no identity or grant; the resolver requires the host's authoritative binding for the loaded directory, declared field, and current installation. Resolving in the child rather than streaming a map from the parent also keeps rotation working after managed process adoption and across a separate desktop `server-service`, where no parent IPC survives. External OpenCode builds are not patched and the managed config strips markers for a non-bundled binary, so they receive no secret.
@@ -123,7 +143,7 @@ Plugins and their transitive dependencies (such as provider plugins built on `@o
 
 ### Why conversation rewind has a bundled endpoint
 
-OpenCode 2.5.1 stages a revert with `files: false` by first replaying the prior
+OpenCode 2.6.4 still stages a revert with `files: false` by replaying the prior
 file rewind from its original snapshot. The bundler adds
 `POST /api/session/:id/revert/conversation-only` to stage, move or clear a
 transcript boundary without reaching the snapshot service. It stores the mode

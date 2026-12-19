@@ -40,6 +40,16 @@ Neither window runs a renderer. Keep the chat, popovers and input together
 in the original window. Reset its transparent background after removing
 the material: Electron otherwise paints an opaque canvas over the blur.
 
+Raise the backing and then the window with `moveTop()`. Electron's
+`moveAbove(layer)` inserts the window after whatever sits directly above
+the layer, and a freshly shown layer can sit right under the last topmost
+window. When that window belongs to an elevated process, such as WireGuard's
+tray tooltip, Windows refuses the insert with access denied, Electron
+ignores the failure, and the transparent window stays under its own layers
+as a grey frame around a black rectangle. `HWND_TOP` names no neighbour.
+Windows ignored it for a background process in testing, and `settle` runs
+only while the window has focus, so its process is in the foreground.
+
 Use the ordinary material while moving or resizing, when unfocused, in
 fullscreen, on top, or without a reliable opaque chat rectangle. A theme
 can make the chat transparent, and a detached context window has no chat.
@@ -47,6 +57,14 @@ The extra layers cost more when the sidebar itself scrolls. Listen once
 on the opposite surface and switch back when the chat next scrolls.
 Check the actual desktop over a patterned background when measuring:
 `capturePage` alone cannot show whether DWM is still drawing Acrylic.
+
+#### Why macOS appearance belongs to each window
+
+Only the splash may override Electron's process theme. Restore `system`
+when the UI takes over: changing `nativeTheme.themeSource` for a second
+instance also changes `prefers-color-scheme` in every system-following
+window. Set the AppKit appearance on the owner and its backdrop together,
+including panels created later. Only the main window saves splash colours.
 
 #### Why the macOS backdrop uses one shared panel
 
@@ -59,6 +77,19 @@ top frame, origin, viewport and zoom before computing disjoint strips. A stale
 layout, a transition, fullscreen or an unavailable addon uses Electron's
 full-window effect. AppKit moves the panel with its owner. It must never
 take focus, appear in the window menu, or outlive its owner.
+
+Keep that panel attached until the owner closes. An empty layout clears
+the effect views while Electron covers the transition. Recreating or
+reordering the panel on theme and sidebar changes makes window switchers
+discover it as a new window. Resize it to the owner's current frame before
+installing the next set of strips.
+
+When enabling transparency after an opaque launch, match the backing
+alpha of an Electron window created with vibrancy (0.001). Changing the
+renderer background alone leaves an opaque NSWindow between the UI and
+the child panel. Compare the composited sidebar after a live toggle with
+a launch with transparency already on. `capturePage` reports the same
+renderer pixels even when the panel is completely hidden.
 
 Separate panels leave visible seams at the sidebar and rail even when each
 has the owner's frame. Overlapping their blur regions darkens the overlap on
@@ -146,7 +177,7 @@ bounds inward, leaving the top and bottom corner radii over live blur.
 - Checks preserve downloaded state for the same version and preserve pending state on feed failure. Only authoritative no-update clears it. The pending record is assigned before fetching notes because download completion can arrive during that await. Cached download completion is authoritative even without an event; an older download never marks a newer record ready.
 - Channel switches wait for the entire prior check, including GitHub fallback, before changing the shared feed. A mirror failure backs off for subsequent checks and downloads, and each running check keeps its own source identity. A missing Stable mirror feed is failure; an unpublished platform feed with no pending package remains no-update.
 - Canary defaults to its own feed unless the user chooses another channel. Stable after Canary permits the explicit downgrade, including package-manager downgrade flags; release builds do not downgrade. Changing channel discards the other channel's pending record.
-- A downloaded update can be queued until the embedded server reports this process is idle. The dialog closes after the native queue confirms the request, and the user can reopen it to cancel. The queue lives in memory for this app run and for that downloaded version and channel; quit, cancel, Escape, or closing the countdown drops it and keeps the download. One watcher runs only while it is queued. The first idle period opens one 30-second countdown, including from the tray. Work that starts during it, or a wake from sleep, closes the window and waits for the next idle period before a new countdown. Reaching zero reads idle once more, then uses the same install handoff as Restart to Update. A failed install stays available for an explicit retry and is not queued again. Queue, cancel, and status stay on local pages. Web, VS Code, hosted mobile, and Capacitor keep their own update behavior.
+- A downloaded update can be queued until the embedded server reports this process is idle. The dialog closes after the native queue confirms the request, and the user can reopen it to cancel. The queue lives in memory for this app run and for that downloaded version and channel; quit, cancel, Escape, or closing the countdown drops it and keeps the download. One watcher runs only while it is queued. The first idle period opens one 30-second countdown, including from the tray. Work that starts during it, or a wake from sleep, closes the window and waits for the next idle period before a new countdown. Reaching zero reads idle once more, then uses the same install handoff as Restart to Update. Update now in that window asks the same unsaved-page confirmation as Restart to Update, then skips the rest of the countdown and that last idle read and installs at once, even if work has started. Declining installs nothing and keeps the edits guarded. The confirmation belongs to the queued request: if that request is canceled or its release changes while the prompt is open, a late yes installs nothing and the edits stay guarded. The countdown closing is not a cancellation, because unsaved edits themselves read as busy and return the request to waiting while the prompt is open. A failed install stays available for an explicit retry and is not queued again. Queue, cancel, and status stay on local pages. Web, VS Code, hosted mobile, and Capacitor keep their own update behavior.
 - Automatic desktop updates (`desktopAutoUpdateEnabled`, default `true` in `settings.json`, toggled in Settings → About) download eligible updates silently in the background after an update check and install a downloaded update silently without relaunching (`quitAndInstall(true, false)`) on user-initiated quit after `prepareForQuit()` flushes storage and stops background services. `electron-updater`'s built-in `autoInstallOnAppQuit` stays `false` so shutdown ordering is always owned by `performConfirmedQuit()`. Linux `.deb`/`.rpm` installs, process-signal exits, and OS shutdown/session-end exits (`query-session-end` with a 60 s grace window and `session-end` on Windows; `powerMonitor` `shutdown` on macOS with a 60 s grace window and on Linux) skip install-on-quit.
 - SSH setup searches home-installed tools and nvm explicitly because login shells omit interactive PATH setup. Installs use a user-owned prefix to avoid root-owned global directories. Existing OpenChamber installs are selected by version because an older PATH entry can shadow a fresh user-prefix install; nvm npm needs its sibling Node on PATH.
 - SSH commands that do not consume stdin close it because Windows ssh.exe can hang with an open pipe. Askpass delegates prompts it cannot show to the user's configured helper. Raw SSH history stays in main and is classified before IPC; password-bearing probes are never logged because the remote shell can echo them.
@@ -162,6 +193,13 @@ bounds inward, leaving the top and bottom corner radii over live blur.
 ## Decisions
 
 ### Why macOS uses vibrancy rather than window transparency
+
+`desktopWindowTransparency` belongs to the local shell and defaults to on.
+The early window reads it before choosing a material. Keep platform support
+separate from the preference so an opaque window can enable blur in place.
+After a successful write, every workspace drops its old geometry and changes
+material together. While off, layout events cannot restart either backdrop.
+The renderer uses the solid web theme, including any custom window tint.
 
 AppKit's sidebar material blurs what is behind a main window. The renderer lets it show only through the workspace tint. Both the early window and later windows use the same options. Linux's opt-in alpha channel is a separate feature that lets the theme control individual surfaces.
 

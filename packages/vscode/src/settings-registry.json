@@ -310,6 +310,9 @@
     "sttProvider": {
       "scope": "instance"
     },
+    "sttOpencodeModel": {
+      "scope": "instance"
+    },
     "sttServerUrl": {
       "scope": "instance"
     },
@@ -1297,6 +1300,13 @@
       ]
     },
     "desktopWindowState": {
+      "scope": "instance",
+      "owner": "desktop-shell",
+      "surfaces": [
+        "desktop"
+      ]
+    },
+    "desktopWindowTransparency": {
       "scope": "instance",
       "owner": "desktop-shell",
       "surfaces": [

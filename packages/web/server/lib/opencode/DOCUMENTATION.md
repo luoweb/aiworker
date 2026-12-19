@@ -33,7 +33,7 @@ OpenChamber's own server features live beside it: settings persistence in `../se
 - Pending permissions and forms are seeded from the upstream stream because reading a directory's pending list can initialize that location. Replies without a request ID clear that kind's unverifiable pending request; turn end clears permissions and waiting pages, and restarting the host OpenCode clears only its own pending requests.
 - Running-image checks stop counting jobs older than OpenCode's image timeout plus a minute. An interrupted generation can remain listed after an OpenCode restart and otherwise hold a goal indefinitely.
 - Skill-list fetch failure remains distinct from an authoritative empty list. Partial local discovery reports its incompleteness, and process-level discovery flags travel with the list because browsers cannot infer which external roots OpenCode enables. The flags are read from the environment the managed OpenCode was started with (`getManagedOpenCodeProcessEnv()`), which includes variables from Settings and `opencode service set env` that OpenChamber's own process never has; with an external OpenCode, whose environment is unknown, the list carries no flags and the UI hides nothing, because OpenChamber's own environment can differ from that server's and a hidden skill the agent does load is the worse mistake. Flag values follow OpenCode's parser: `1` or `true` in any case, nothing else. The VS Code bridge reports them the same way from its managed OpenCode's launch environment. Built-in skill IDs remain separate from display names because policy statements use IDs.
-- A skill an MCP server serves (OpenCode's `mcp_skills` flag) arrives with a `skill://` path and an empty body. The list keeps it on the `<built-in>` path, which is what makes every editing, renaming and file surface treat it as read-only; the UI tells it from OpenCode's own built-ins by the `:` in its name (`mcpSkillServer` in `skillLocations.ts`), since built-in skills carry no server. The detail route reads the body of any `<built-in>` skill listed without one through `experimental.skill.file` (`skill-body.ts`), so listing never asks an MCP server for files; a failed read leaves the body empty and the page still opens. The VS Code bridge does the same.
+- OpenCode 2.6 always loads MCP skills. Settings and search show the `mcp_skills` switch only for servers from 2.4.2 through 2.5.x. A skill an MCP server serves arrives with a `skill://` path and an empty body. The list keeps it on the `<built-in>` path, which is what makes every editing, renaming and file surface treat it as read-only; the UI tells it from OpenCode's own built-ins by the `:` in its name (`mcpSkillServer` in `skillLocations.ts`), since built-in skills carry no server. The detail route reads the body of any `<built-in>` skill listed without one through `experimental.skill.file` (`skill-body.ts`), so listing never asks an MCP server for files; a failed read leaves the body empty and the page still opens. The VS Code bridge does the same.
 - The "Skills from MCP servers" box (Skills sidebar) and the "Apps from MCP servers" box (MCP page) write `experimental.mcp_skills` and `experimental.mcp_apps` to the user's global `opencode.json` (`PUT /api/config/skill-mcp` and `/api/config/mcp-apps`, `api:config/skill-mcp` and `api:config/mcp-apps` in VS Code), so they work the same for a managed and an external OpenCode. OpenCode reads both flags once, when it builds a location's MCP layer, so the write is followed by `applyExperimentalFlag` (`experimental-flag-apply.ts`): for every running location it waits until OpenCode's own config shows the new value, then evicts the location so the next request rebuilds it. Evicting before that confirmation lost the race whenever the open UI's next request rebuilt the location before OpenCode's file watcher reread the config, and that build kept the old flag. Eviction runs the location's shutdown, which rejects pending permission requests, cancels forms and ends OpenCode terminals, so a location with a running session, a pending request or form, or a terminal is left alone and checked again every 15 seconds for up to an hour; a newer toggle of the same flag cancels the older wait. A project `opencode.json` that sets any `experimental` key hides the global one for that project, because OpenCode takes `experimental` from one document only.
 - Skill installation provenance refines the Installed badge and protects installed bodies from sync. The web install records provenance before releasing the mutation queue and rolls back an installation whose record cannot be written. Roots discovered in both user and project scope share disk reads while retaining discovery order and project precedence.
 - The skill list carries no skill bodies, source probes or supporting files, because every `$` in the composer reads it: bodies made it megabytes, and bundled environments can contain thousands of files. A slow or failed OpenCode never empties it of what only OpenCode lists (`skill-list-read.ts`). Skill mutation serialization and exclusive creation protect the check-then-write interval against concurrent requests and processes.
@@ -438,6 +438,20 @@ projection reads plus the v1 keys OpenCode itself drops, so a migrated v1
 spelling never comes back; a field added to the projection goes into its list
 too.
 
+The form edits only `limit.context` and `limit.output`. Merge those fields
+into the stored limits by model key so a sibling edit keeps `limit.input`
+even when several keys share a `modelID`. A `null` context or output clears
+that field. An omitted field keeps its stored value.
+
+A model saved under a new key names its old one in `renamedFrom`, which is
+never written to the file. The merge moves the stored entry to the new key
+first, so everything the form does not show follows the rename. Matching by
+`modelID` was rejected because several keys can share one. A new model that
+takes a key another model just left starts empty. A `renamedFrom` the file no
+longer has is ignored and the entry under the new key stays. The server cannot
+tell a repeated rename from a new one once another model took the old key, so
+the form stops sending `renamedFrom` after the config write succeeds.
+
 The package follows the same rule with a limit: the server accepts one outside
 its list only as the value already stored in the file being written, so the
 list still decides what a request can introduce.
@@ -628,6 +642,12 @@ ids with its own transform, and nothing else in the user's database is touched.
 The fix prevents new damage but does not repair entries an earlier save already rewrote: `config-v2.js` leaves an existing `aisdk:@opencode/ai/*` value as it is. An affected user backs up the config file that defines the provider, restores the original bare bundled package (`@opencode/ai/...`) at the provider or model entry, and then retries.
 
 ### Why custom provider validation retains field checks
+
+`discovery` accepts OpenAI, OpenRouter and LiteLLM list formats and an
+optional same-host path. A configured list can start with no manual models.
+Omission preserves an existing setting; explicit null returns to a manual
+list with at least one model. Remote setup rejects environment and file
+references in the discovery path just as it does in the other fields.
 
 Provider edits and stored config contain unchecked values. Validation checks the
 fields before building the normalized config. Map keys returned by

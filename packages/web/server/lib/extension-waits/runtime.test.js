@@ -1169,6 +1169,7 @@ return args.trigger`;
 
     it('runs the script as an OpenCode automation and wakes the session with what it returned', async () => {
       const { runtime, openCode, advance, removed } = await createRuntime({ catalog: [] });
+      openCode.state.version = '2.6.0';
 
       const answer = await startScript(runtime, { code: CODE, minutes: 5 });
       expect(answer.waiting).toMatchObject({ source: 'script', extension: 'OpenChamber', title: 'Script', label: 'every 5 minutes', args: { code: CODE, minutes: 5, hours: 24 }, status: 'waiting' });
@@ -1176,6 +1177,7 @@ return args.trigger`;
         sessionID: SESSION,
         trigger: { type: 'every', every: '5 minutes' },
         action: { type: 'code', code: expect.stringContaining(CODE) },
+        timeout: '30 seconds',
         expires: 'in 24 hours',
       }]);
 
@@ -1373,6 +1375,7 @@ return args.trigger`;
       expect(answer.waiting).toMatchObject({ source: 'timer', extension: 'OpenChamber', title: 'Timer', label: '5 min', args: { minutes: 5 }, status: 'waiting' });
       expect(answer.next).toContain('in 5 minutes');
       expect(answer.next).toContain('call wait.start again only for something still pending that will not wake you itself');
+      expect(answer.next).toContain(`This wait is active: if it only watches a subagent or ownWork session that reports back, stop it now with wait.stop and waitId "${answer.waiting.waitId}"`);
       expect(answer.next).not.toContain('call wait.start again to keep waiting');
 
       await advance(4 * MINUTE);

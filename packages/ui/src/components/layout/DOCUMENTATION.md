@@ -29,6 +29,10 @@ The `pages` surface keeps its tab strip while the header has at least 24rem for 
 
 ## Context panel window
 
+`data-theme-part="context-panel"` belongs to the rounded zone card. The
+outer slot includes the gutters and stays mounted even when closed. Giving
+it the card fill paints stripes beside and below the chat.
+
 `ContextWindowLayout.tsx` is the context panel in a window of its own: the
 rail and three zones, with the bottom zone as the center column where a main
 window has the chat. `ContextPanel` `variant="center"` fills that column with
@@ -449,6 +453,10 @@ the visible range. Keeping all the previews mounted made every panel transition
 restyle thousands of elements. A closed panel stops reading message updates
 and catches up when opened.
 
+### Why a critically damped spring for ContextPanel and not a 180 ms CSS ease-in-out transition
+
+`ContextPanel` drives its outer slot size on `panelFrameLoop` with a critically damped spring (`bounce: 0`, duration scaled by `sqrt(width / 480)` clamped to `0.13s–0.23s`), keeping the inner card at its open width and fading opacity only across the last 15% near closed (`panelOpacity`). Mid-flight retargeting preserves velocity, a transparent overlay blocks pointer events while closing without flipping inherited `inert`/`pointer-events` mid-flight, and `content-visibility: hidden` skips the closed card at rest. A 180 ms CSS `cubic-bezier(0.4, 0, 0.2, 1)` transition had a sluggish start, only ~10 frames across 640 px, an abrupt stop, and linearly faded the card across the whole travel.
+
 ### Why settled interactivity and not immediate inert toggles
 
 Most surfaces enter and leave inert after animation, keeping inherited restyles
@@ -491,10 +499,13 @@ without taking buttons, fields or strips that already own their gestures.
 Electron can count a tab's no-drag rectangle even where the scroller clips it.
 While the tabs overflow (`data-tabs-overflow`), the scroller supplies one
 bounded native region so hidden tabs cannot block window dragging in the
-sidebar, and every gap that lies inside the viewport (`data-gap-in-view` on the
-slot after it, set on scroll and resize) gets a full-height drag region of its
-own, the slot's `::after`, apart from the separator's `::before`. Gaps move the
-window at the start and after scrolling, next to a clipped tab too. A strip that fits keeps per-tab regions and its gaps
+sidebar. The region is inherited, so the tabs' content element, which is as wide
+as all tabs and moves with the scroll, resets it along with the tabs; otherwise
+its unclipped box takes the sidebar's top strip back. Every gap that lies inside
+the viewport (`data-gap-in-view` on the slot after it, set on scroll and resize)
+gets a full-height drag region of its own, the slot's `::after`, apart from the
+separator's `::before`. Gaps move the window at the start and after scrolling,
+next to a clipped tab too. A strip that fits keeps per-tab regions and its gaps
 drag through the header. Tab controls keep their no-drag class for the header's
 gesture handler; open dialogs and menus turn the gap regions off like the
 header's.
