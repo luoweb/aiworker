@@ -90,7 +90,7 @@ import { registerMcpUpdateTrustGate } from './lib/opencode-trust/mcp-update-gate
 import { registerSessionProjectRoutes } from './lib/projects/session-directory.js';
 import { guardOpenCodeFetch } from './lib/opencode-trust/fetch-guard.js';
 import { createStaticRoutesRuntime } from './lib/server-frame/static-routes-runtime.js';
-import { createSettingsRuntime } from './lib/settings/settings-runtime.js';
+import { createSettingsRuntime, readPersistedLocale } from './lib/settings/settings-runtime.js';
 import { createOpenCodeResolutionRuntime } from './lib/opencode/opencode-resolution-runtime.js';
 import { runOpenCodeCliUpgrade } from './lib/opencode/cli-upgrade.js';
 import { resolveOpenCodeUpgradeCapability } from './lib/opencode/upgrade-capability.js';
@@ -704,7 +704,7 @@ const persistSessionMetadataPatch = async (sessionID: string, patch: SessionMeta
   broadcastOpenChamberUiEvent({
     type: 'openchamber:session-metadata',
     properties: { sessionID, metadata },
-  });
+  }, directory ? { directory } : undefined);
   announceGoalPatch(patch, () => sessionGoalRuntime.notifyGoalChanged(sessionID, directory, metadata));
   return metadata;
 };
@@ -715,7 +715,7 @@ const updateSessionMetadataWith = async (sessionID: string, decide: MetadataDeci
     broadcastOpenChamberUiEvent({
       type: 'openchamber:session-metadata',
       properties: { sessionID, metadata: result.metadata },
-    });
+    }, directory ? { directory } : undefined);
   }
   return result;
 };
@@ -1144,7 +1144,7 @@ const { guestInstructions, guestAgentContext, sessionLead, sessionKnowledgeRunti
   resolveSessionDirectory: (sessionID) => openChamberControlService.resolveSessionDirectory(sessionID),
   executeControl: (...args) => openChamberControlService.execute(...args),
   readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll({ requireComplete: true }), runInArchiveQueue: (sessionID, work) => openChamberSessionService.sessionArchive.runForSession(sessionID, work),
-  readWorkflowSettings: () => readWorkflowSettings(), readInstanceSettings: () => settingsRuntime.readAuthoritativeSettings(),
+  readWorkflowSettings: () => readWorkflowSettings(), readInstanceSettings: () => settingsRuntime.readAuthoritativeSettings(), readOverviewLocale: () => readPersistedLocale(settingsRuntime),
   buildOpenCodeUrl, getOpenCodeAuthHeaders,
   registerResult: (entry) => dispatchResultsRuntime.register(entry),
   context: {
@@ -2480,7 +2480,7 @@ async function main(options: WebUiServerOptions = {}) {
     publishedStatus: (...args) => sessionRuntime.confirmRemoteStatus(...args, sessionLead.needsRemoteStatus),
     watchReports: watchRuntime.reports,
     pendingWorkflowNodes: poolRuntime.pendingWorkflowNodes,
-    dataDir: OPENCHAMBER_DATA_DIR, version: OPENCHAMBER_VERSION, readSettings: readSettingsFromDiskMigrated, readSessionStates: () => sessionRuntime.getSessionStateSnapshot(true), openCodeClient: () => openCodeSessionClient(), getServerId: () => (relayServiceInstance ? relayServiceInstance.getServerId() : Promise.resolve(null)), authenticateClientToken: (token, req) => remoteClientAuthRuntime.authenticateBearerToken(token, req), agentsOff: { hubs: remoteClientAuthRuntime.hubsWithAgentsOff, subscribe: remoteClientAuthRuntime.subscribeAgentsOff }, readSessionMetadata: (sessionID) => readStoredSessionMetadata(sessionID), updateSessionMetadata: (sessionID, decide) => updateSessionMetadataWith(sessionID, decide), globalEventHub: globalMessageStreamHub, broadcastUiEvent: broadcastOpenChamberUiEvent, seedPendingRequests: sessionRuntime.replaceRemotePendingRequests, isSpaceSessionId: (sessionID) => spacesHost?.index.claimedBy(sessionID) != null, buildOpenCodeUrl, getOpenCodeAuthHeaders, isSessionArchived: (sessionID) => openChamberSessionService.sessionArchive.isArchived(sessionID), writeSlotSetting: async (total) => { await persistSettings({ nodeAgentSlots: total }); }, updateSettings: settingsRuntime.updateSettingsFromDisk, subscribeSettingsChanges: settingsRuntime.subscribeSettingsChanges, desktopForward: desktopSshForward, extend: machineWorkExtension({ accountKeys: () => accounts.keys, validateDirectory: async (directory) => { const validated = await validateDirectoryPath(directory); return validated.ok ? validated.directory : null; }, sessions: moveSessions, registerProject: settingsRuntime.registerSessionProject, accountRuntime: () => openChamberAccountRuntime, clientOfToken: async (token, req) => (await remoteClientAuthRuntime.authenticateBearerToken(token, req))?.client ?? null, broadcast: (event) => broadcastOpenChamberUiEvent(event), machineAccess, personDevice: RUNS_IN_DESKTOP_APP }),
+    dataDir: OPENCHAMBER_DATA_DIR, version: OPENCHAMBER_VERSION, readSettings: readSettingsFromDiskMigrated, readSessionStates: () => sessionRuntime.getSessionStateSnapshot(true), openCodeClient: () => openCodeSessionClient(), getServerId: () => (relayServiceInstance ? relayServiceInstance.getServerId() : Promise.resolve(null)), authenticateClientToken: (token, req) => remoteClientAuthRuntime.authenticateBearerToken(token, req), agentsOff: { hubs: remoteClientAuthRuntime.hubsWithAgentsOff, subscribe: remoteClientAuthRuntime.subscribeAgentsOff }, readSessionMetadata: (sessionID) => readStoredSessionMetadata(sessionID), updateSessionMetadata: (sessionID, decide) => updateSessionMetadataWith(sessionID, decide), globalEventHub: globalMessageStreamHub, broadcastUiEvent: broadcastOpenChamberUiEvent, seedPendingRequests: sessionRuntime.replaceRemotePendingRequests, isSpaceSessionId: (sessionID) => spacesHost?.index.claimedBy(sessionID) != null, buildOpenCodeUrl, getOpenCodeAuthHeaders, isSessionArchived: (sessionID) => openChamberSessionService.sessionArchive.isArchived(sessionID), writeSlotSetting: async (total) => { await persistSettings({ nodeAgentSlots: total }); }, updateSettings: settingsRuntime.updateSettingsFromDisk, subscribeSettingsChanges: settingsRuntime.subscribeSettingsChanges, desktopForward: desktopSshForward, extend: machineWorkExtension({ accountKeys: () => accounts.keys, validateDirectory: async (directory) => { const validated = await validateDirectoryPath(directory); return validated.ok ? validated.directory : null; }, sessions: moveSessions, registerProject: settingsRuntime.registerSessionProject, accountRuntime: () => openChamberAccountRuntime, clientOfToken: async (token, req) => (await remoteClientAuthRuntime.authenticateBearerToken(token, req))?.client ?? null, broadcast: (event) => broadcastOpenChamberUiEvent(event), machineAccess, personDevice: RUNS_IN_DESKTOP_APP, secrets: openChamberControlService }),
   });
   const bootstrapResult = bootstrapRuntime.setupBaseRoutes(app, {
     process, clientRevoker, verifyAccountGrant: accountGrantVerifier(() => openChamberAccountRuntime, accounts.keys), accountLogin: accountLoginFor(() => openChamberAccountRuntime, accounts.browsers),
@@ -2744,7 +2744,7 @@ async function main(options: WebUiServerOptions = {}) {
     },
     onExtensionWaitsChanged: () => extensionWaitsRuntime.reconcile(),
     getOpenCodePluginDelivery, refreshManagedConfig: refreshManagedPluginConfig,
-    openCodeSharesFilesystem: openCodeLifecycleRuntime.sharesLocalFilesystem,
+    openCodeSharesFilesystem: openCodeLifecycleRuntime.sharesLocalFilesystem, isManagedOpenCode: () => !isExternalOpenCode && !ENV_SKIP_OPENCODE_START,
     getOpenCodePluginSecretSupport: () => !isExternalOpenCode && !ENV_SKIP_OPENCODE_START && !resolvedOpencodeBinarySource && !lastOpenCodeError ? null : getOpenCodePluginSecretSupport(),
     extensionNotificationChannels, guestNotifier: guestNotificationEmitter,
     surfaceViewerHeaders: (guestId, viewerId) => guestSurfaceRuntime?.viewerHeaders(guestId, viewerId) ?? null,

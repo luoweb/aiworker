@@ -184,8 +184,12 @@ session's own run first, then the subagent, the command, the pull request), and
 a finished unseen turn is `checkbox-circle` (success color). Collapsed
 aggregates show only running or
 unread. The local Appearance preference `animatedActivityIndicators`
-is off by default. Enabling it swaps every running kind for a stepped spinner,
-even when the OS requests reduced motion; the unread icon stays. A permission
+is off by default. Enabling it swaps every running kind for a one-character
+progress glyph (`ProgressGlyph`: eight dots that fill one more every tenth of a
+second; the 8-bar `Spinner` elsewhere turns four times a second), even when the
+OS requests reduced motion; the unread icon stays. The
+same preference makes the live status text in the transcript shimmer
+(`components/ui/DOCUMENTATION.md`). A permission
 or a question waiting on the user is one warning-colored glyph (`shield`,
 `question`) with no tinted pad, on rows, aggregates and the phone. While one
 waits, the row hides its running mark and elapsed counter: the session is
@@ -258,8 +262,10 @@ the machine's own Git status through the hub (`hooks/useMachineBranch.ts`, which
 once per folder and shows nothing for a detached head or a folder that never
 answered). A one-line zone row puts the server icon in the row's lead slot,
 named in its tooltip ("Machine: <name>"). A chevron or a lead's avatar wins the
-lead slot; the place icon then moves to the row's end marks, so it never
-disappears. A two-line row reads "server, project, branch", never the
+lead slot; the place icon then stands right after it, so on every row it is the
+last thing before the title. The row's end marks are no place for it: they fade
+under the hover actions, so its tooltip could not be reached there. Such a
+title starts one icon further in than its siblings. A two-line row reads "server, project, branch", never the
 machine's name as text. The phone shows the same icon among a one-line row's
 end marks. The phone lists the same rows
 (see The phone). VS Code excludes
@@ -525,8 +531,8 @@ one session the user may want to open.
 
 A lead (`metadata.openchamber.lead`, `lib/sessionLead.ts`, server side in
 `packages/web/server/lib/session-lead/`) is a session the user marked to run
-a direction through its own workers. Its one mark is its face, one of 24 bots
-(`lead-bot-*`, `lib/leadAvatar.ts`, drawn by `LeadAvatarIcon`) in a color, in
+a direction through its own workers. Its one mark is its face, drawn by
+`LeadAvatarIcon` from the OpenChamber pack or an approved extension pack, in
 the one-line row's chevron slot, the way the worktree icon
 sits in a group header: the title starts where every row's title starts, and
 with workers under it the mark gives way to the chevron on hover or focus
@@ -552,8 +558,11 @@ Hand to a lead's own trigger, the digest track waiting on its lead.
   with no write.
 - `lead.avatar = { icon, color }` is stored only when the user picks in
   Appearance, always whole. `color` is `none` for the muted default; a
-  missing color also reads as none. A stored bot this build does not know
-  falls back to the derived bot and keeps the stored color.
+  missing color also reads as none. The 24 built-in bots keep their unqualified
+  keys. An extension icon is stored as `extensionId:packId:iconId`. While the
+  pack or icon is unavailable the derived bot shows with the stored color and
+  nothing is written, so the face returns with the pack. VS Code always draws
+  the built-in bots.
 - A color is a theme token stored by key, or a hex the user chose by hand;
   random colors are theme tokens only. The keys are `keyword`, `string`,
   `number`, `function`, `type` (`LEAD_COLOR_KEYS`), painted as

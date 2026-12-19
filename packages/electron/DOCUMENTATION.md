@@ -33,30 +33,32 @@ Only windows created with that material get the preload capability to clear
 their workspace. DWM owns the effect; Electron's `transparent` option and
 the Linux theme alpha path must stay off on Windows.
 
-When the focused chat covers at least half the window, two non-activating
-`BaseWindow`s sit behind it: Acrylic at the back and an opaque rectangle
-inside the chat bounds. This cuts DWM blending when the transcript scrolls.
-Neither window runs a renderer. Keep the chat, popovers and input together
-in the original window. Reset its transparent background after removing
-the material: Electron otherwise paints an opaque canvas over the blur.
-
-Raise the backing and then the window with `moveTop()`. Electron's
-`moveAbove(layer)` inserts the window after whatever sits directly above
-the layer, and a freshly shown layer can sit right under the last topmost
-window. When that window belongs to an elevated process, such as WireGuard's
-tray tooltip, Windows refuses the insert with access denied, Electron
-ignores the failure, and the transparent window stays under its own layers
-as a grey frame around a black rectangle. `HWND_TOP` names no neighbour.
-Windows ignored it for a background process in testing, and `settle` runs
-only while the window has focus, so its process is in the foreground.
-
-Use the ordinary material while moving or resizing, when unfocused, in
-fullscreen, on top, or without a reliable opaque chat rectangle. A theme
-can make the chat transparent, and a detached context window has no chat.
-The extra layers cost more when the sidebar itself scrolls. Listen once
-on the opposite surface and switch back when the chat next scrolls.
+Each window keeps its own Acrylic material and toggles it only when the
+device's window transparency setting changes. Restore the transparent
+background color after turning the material back on: Electron otherwise
+paints an opaque canvas over the blur. The chat card stays opaque and the
+transcript scroll layer keeps its own fill (`.oc-acrylic .oc-chat-frame .chat-scroll`).
 Check the actual desktop over a patterned background when measuring:
 `capturePage` alone cannot show whether DWM is still drawing Acrylic.
+
+#### Why single-window Acrylic and not two backdrop windows
+
+An earlier version put two `BaseWindow`s, Acrylic and an opaque rectangle,
+behind the focused chat to cut DWM blending while the transcript scrolls.
+Rebuilding them flashed wrong frames. Restacking them could fail silently
+next to a window of an elevated process. Acrylic first shown during the
+maximize or restore animation stayed solid grey, and waiting for the
+animation to end still left a wrong backdrop now and then. Keeping the
+layers without these defects would need a native addon.
+
+The saving was small. On Intel Iris Xe with RTX 2050 (1920x1080, 75 Hz)
+the layers showed no gain, and on an Intel UHD laptop (1920x1200, 60 Hz)
+a single window cost up to 3 points more of `dwm.exe` 3D GPU time during
+scrolling, with no dropped frames on either.
+
+Windows draws a window's Acrylic as a flat colour while another window has
+focus. This is the intended look. Setting the material again on blur keeps
+it live, but in testing the blur then showed an outdated background.
 
 #### Why macOS appearance belongs to each window
 
@@ -185,7 +187,8 @@ bounds inward, leaving the top and bottom corner radii over live blur.
 - The remote CLI registry is authoritative for running servers. Registry failure is not an empty result. Reuse requires the intended password policy, version, and bind address; public system information alone proves no authentication. A responding server with another password remains untouched. Only CLI-owned daemons may be replaced, and an adopted daemon follows the instance's keep-running policy.
 - Network-published SSH servers require a password. Bind changes are checked in both directions so disabling publication cannot leave an old all-interface daemon running. A pinned port must be freed before replacement; unregistered pinned-port servers still receive the reuse probe. Daemon stop uses CLI lifecycle ownership because the HTTP shutdown endpoint requires UI authentication.
 - Default SSH startup opens its tunnel before probing the host entry, with a deadline and teardown on failure. A timed-out attempt is disconnected so it cannot later appear connected after Local fallback. Any disconnect, and app shutdown, cancels the attempt in flight and the monitor's pending reconnect. The attempt rejects with `SSH connection cancelled`. After the cancel it starts no new step: no status, no process, no write. A step already running finishes.
-- A reachable local SSH tunnel is sufficient evidence of liveness when no tracked forwarding process exists. ControlMaster probing is necessary only when that tunnel is unreachable.
+- A reachable local SSH tunnel is sufficient evidence that SSH itself is alive when no tracked forwarding process exists. ControlMaster probing is necessary only when that tunnel is unreachable.
+- The tunnel says nothing about the server behind it: SSH keeps accepting local connections after the remote server exits, and closes each one unanswered. The monitor of a managed instance therefore also requests `/health` through the tunnel (`ssh-server-watch.mjs`). After 30 s of unanswered connections it reconnects like after a dropped tunnel, which starts the server again. A timeout does not count, because a busy server or a slow link would lose its tunnel and extra forwards. An update on the remote keeps its server down for the whole install, so before it reconnects the monitor asks over SSH whether one is running and waits it out: a reconnect would install over it. An external server belongs to someone else, so its instance keeps waiting for it.
 - Diagnostics persist the embedded server's console output through electron-log. Its renderer preload is disabled: no renderer uses electron-log, and registering it in every session exposes `__electronLog` to browser-panel pages. Repeated browser-panel load failures are demoted within the warning window so a waiting dev server cannot bury genuine errors. Startup target diagnostics log origins only because paths and queries can contain credentials. `entry.mjs` starts Electron's local `crashReporter` (`uploadToServer: false`) after the single-instance lock so native and V8 crashes leave minidumps in `crashDumps` even when Windows Error Reporting is disabled, and logs non-clean `child-process-gone` and unrecovered `render-process-gone` exits.
 - Renderer recovery counts crashes in a row, drops the saved layout on its safe-start reload, and eventually stops reloading. A short per-minute reload budget can reset between repeated layout-induced crashes and loop indefinitely; settings and the active chat remain intact.
 - Packaged HTML bypasses cache because it names versioned assets; otherwise a newly installed app can keep loading the previous UI. HMR startup clears HTTP cache because regenerated dependency filenames can change under the same immutable cache key. V8 bytecode caching remains independent of that HTTP cache.
@@ -198,8 +201,9 @@ bounds inward, leaving the top and bottom corner radii over live blur.
 `desktopWindowTransparency` belongs to the local shell and defaults to on.
 The early window reads it before choosing a material. Keep platform support
 separate from the preference so an opaque window can enable blur in place.
-After a successful write, every workspace drops its old geometry and changes
-material together. While off, layout events cannot restart either backdrop.
+After a successful write, every workspace changes material together. On
+macOS it also drops its old geometry, and while the preference is off,
+layout events cannot restart the backdrop.
 The renderer uses the solid web theme, including any custom window tint.
 
 AppKit's sidebar material blurs what is behind a main window. The renderer lets it show only through the workspace tint. Both the early window and later windows use the same options. Linux's opt-in alpha channel is a separate feature that lets the theme control individual surfaces.

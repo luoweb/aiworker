@@ -9,6 +9,7 @@ import { buildSettingsSearchResults, SETTINGS_ANCHOR_PAGES } from './search';
 import { findSettingsSearchAnchor } from './search-notifications';
 import type { SettingsRuntimeContext } from './metadata';
 import { useConfigStore } from '@/stores/useConfigStore';
+import { dict as enDict } from '@/lib/i18n/messages/en';
 import { dict as ukDict } from '@/lib/i18n/messages/uk';
 
 const trackers = [linearLikeTrackerDescriptor()];
@@ -131,6 +132,16 @@ describe('settings search', () => {
     expect(found(runtimeCtx)).toBe(false);
     expect(found({ ...runtimeCtx, routingAvailable: true, enterpriseMode: true })).toBe(false);
     expect(found({ ...runtimeCtx, routingAvailable: true, isVSCode: true })).toBe(false);
+  });
+
+  test('indexes the Gemini model picker only on servers that offer it', () => {
+    const ctx = { ...runtimeCtx, geminiModelAvailable: true };
+    const found = (runtimeCtx: typeof ctx) => buildSettingsSearchResults({
+      query: 'gemini decision 2', runtimeCtx, t: (key) => ukDict[key], getPageTitle: (page) => page,
+    }).some((result) => result.id === 'providers.classification.geminiModel');
+    expect(found(ctx)).toBe(true);
+    expect(found({ ...ctx, geminiModelAvailable: false })).toBe(false);
+    expect(found({ ...ctx, enterpriseMode: true })).toBe(false);
   });
 
   test('uses the subscribed voice settings snapshot when one is supplied', () => {
@@ -452,5 +463,47 @@ describe('settings search', () => {
       getPageTitle: (page) => page,
     });
     expect(results.some((result) => result.id === 'integrations.guests')).toBe(false);
+  });
+
+  test('finds session recap and next-message suggestion outside VS Code while keeping new-session starters on every surface', () => {
+    for (const [context, assistAvailable] of [
+      [runtimeCtx, true],
+      [{ ...runtimeCtx, isDesktop: true }, true],
+      [{ ...runtimeCtx, isMobile: true }, true],
+      [{ ...runtimeCtx, isVSCode: true, isWeb: false }, false],
+    ] as const) {
+      const recapIds = buildSettingsSearchResults({ query: 'recap', runtimeCtx: context, t, getPageTitle: (page) => page })
+        .filter((result) => result.page === 'chat')
+        .map((result) => result.id);
+      const suggestionIds = buildSettingsSearchResults({ query: 'follow up', runtimeCtx: context, t, getPageTitle: (page) => page })
+        .filter((result) => result.page === 'chat')
+        .map((result) => result.id);
+      const starterIds = buildSettingsSearchResults({ query: 'starters', runtimeCtx: context, t, getPageTitle: (page) => page })
+        .map((result) => result.id);
+
+      expect(recapIds.includes('chat.session-recap')).toBe(assistAvailable);
+      expect(suggestionIds.includes('chat.session-suggestion')).toBe(assistAvailable);
+      expect(starterIds.includes('chat.draft-starters-visible')).toBe(true);
+    }
+  });
+
+  test('finds the Session assistance section by recap and suggestion only where those controls exist', () => {
+    for (const [context, assistAvailable] of [
+      [runtimeCtx, true],
+      [{ ...runtimeCtx, isDesktop: true }, true],
+      [{ ...runtimeCtx, isMobile: true }, true],
+      [{ ...runtimeCtx, isVSCode: true, isWeb: false }, false],
+    ] as const) {
+      const ids = (query: string) => buildSettingsSearchResults({ query, runtimeCtx: context, t: (key) => enDict[key], getPageTitle: (page) => page })
+        .map((result) => result.id);
+
+      expect(ids('assistance')).toContain('chat.session-assistance');
+      for (const query of ['assistance recap', 'assistance suggestion']) {
+        expect(ids(query).includes('chat.session-assistance')).toBe(assistAvailable);
+      }
+      for (const id of ['chat.session-recap', 'chat.session-suggestion']) {
+        expect([...ids('recap'), ...ids('suggestion')].includes(id)).toBe(assistAvailable);
+      }
+    }
   });
 });
