@@ -134,11 +134,14 @@ kept change over when it has read the file, so the change and any later one
 are written together and the change shows at once. A save that runs before
 that writes the kept change itself; when the instance on screen then had
 nothing to write, the editor remounts so it reads the file again. When the agent is on screen, a
-save advances its baseline only if the form still shows what was written. Coming
-back to an agent while its write is held reads the file before the write lands;
-leaving the baseline at that read lets the re-read after the write bring the form
-up to date, where an advanced baseline would mark the stale form dirty and write
-it back on the next blur. Until the newly selected agent's config has been read, its
+save the server confirmed advances its baseline even when the catalog refresh
+after it fails, so switching a field back still writes. A read that lands while
+the write is in flight leaves the form alone. Coming back to an agent while its
+write is held reads the file before the write lands; that form keeps the baseline
+of its own read and the file is read again after the write, where an advanced
+baseline would mark the stale form dirty and write it back on the next blur. A
+queued save also compares with the fields in flight when it was requested, so
+returning to the pre-save value is written while an untouched form is not. Until the newly selected agent's config has been read, its
 form stays disabled: the fields still show the previous agent, a save has no
 baseline to compare against, and the read would overwrite whatever was typed, so
 an edit made then was lost or written next to stale values (the
@@ -647,6 +650,29 @@ integration sign-in through the shared
 finishes. Without the plugin, or when the integration list cannot be read, it
 shows the `claude auth login` command, which works in both cases.
 
+### Claude Agent sign-in in Providers
+
+The Claude Agent login is Claude Code's own, on the machine OpenCode runs on.
+OpenCode marks its external credential `needs_auth` only in a location where
+its login check ran, so the Settings read (another location) can list it as
+fine while Anthropic refuses the login. `providers/claudeAgentLogin.ts` adds the
+local Claude usage verdict: when that read says `loginExpired: 'claude-code'`
+and OpenCode gave the row no status, the row reads "Not signed in to Claude
+Code" and the card shows its "Sign in again" status. The card's name, "Claude
+Code login (claude auth login)", is the command to run. A refused OpenCode
+Anthropic login (`'opencode'`) says nothing about this row, and neither does
+the verdict on the default Claude home when the provider sets its own
+`settings.configDir`; OpenCode's status there names the command for that home.
+The verdict is the Claude reading the app already holds (Work Status Usage
+keeps it fresh); when it holds none, opening the page reads Claude usage once
+(`hooks/useQuotaReading.ts`).
+
+#### Why the row has no button that runs the command
+
+The login belongs to the machine OpenCode runs on. With a remote or paired
+machine it is unclear which terminal a button would open, so the page names the
+command and the user runs it where OpenCode runs.
+
 ### Policy-blocked MCP servers and skills
 
 OpenCode drops an MCP server or skill an `mcp.use` or `skill.use` deny names
@@ -815,6 +841,12 @@ Invariants:
   line under the address names that provider by its descriptor's label.
 - An instance's async work is dropped when the runtime switches mid-flight
   (`captureRuntime`), so a late answer never writes into the next server's state.
+- A status read that got no answer (`unreachable`, `temporarily-unavailable`)
+  shows the error with Retry in the open block and never reads as "Not
+  connected" in the card header. Such an answer names no accounts, so the last
+  known ones stay listed for display; `connected` is false until a read succeeds.
+  After an activation the server has already saved the selection, so `setStatus`
+  takes the activated account id and moves the `current` mark to it.
 - The github.com device flow (`openchamber/GitHubComAccountSection.tsx`) shows
   only for a descriptor whose `instances.legacyFlow.kind` is
   `github-com-device`; the instance list under it, titled "Other instances",
@@ -1172,7 +1204,7 @@ that deletes the tunnels the page never read.
 - Settings → Usage stays in the OpenChamber group and has its own machine picker, the same trigger and menu, in its sidebar header (`SettingsTargetArea` `usage`). It starts at this computer and, unlike the other two, survives a reload (`openchamber.settings.usageMachine.v1`, kept with its runtime). The sidebar and the page read that machine's usage scope (`stores/DOCUMENTATION.md`, *Usage per machine*). A machine that is not online, or that answered its usage with `needs_update`, a refusal or unreachable, shows the shared machine-unavailable state with usage wording, and Use this computer switches only this picker. Usage credentials (Cursor, exe.dev, ZenMux) and the Claude Code sign-in are set up on the machine that holds them: for another machine the page says so in place of the form, because the hub's policy refuses those writes. A Z.ai gift reset goes to the machine whose usage is shown.
 - With no paired machines, the three pickers and their reserved label space disappear. Settings reads the recent session page when machine marks have not loaded yet. Until it answers, a saved machine with no mark stays pending. If the loaded list omits it, its area returns to this computer and forgets that choice, including the saved Usage preference.
 - Settings project selection leaves the chat, session list and file tree in place. Provider detail selection is page-local because the chat's provider selection records a manual model choice.
-- An agent override without a stored mode keeps its resolved mode, so an unrelated edit cannot turn a built-in agent into a subagent. Duplicating carries the stored permission rules into creation.
+- An agent override without a stored mode keeps its resolved mode, so an unrelated edit cannot turn a built-in agent into a subagent. Choosing the inherited mode again clears the mode override. For an override already on disk that mode comes from the server (`builtInMode`), because the catalog only has the effective one. Clearing the last field or permission rule of an override for a runtime-provided agent asks the server to remove its file or entry; custom definitions keep theirs. `useAgentOverride` owns that request: it names the revision the form read or last wrote, the permission editor writes through it too, and a refusal (the override changed on disk) reads the agent again. A built-in agent id translates to its localized label only when its source was confirmed built-in; a failed source read keeps the folder's last known answer, and an unknown one shows the agent's own name. Duplicating carries the stored permission rules into creation.
 - The last agent available to a chat cannot be switched off. Disabled custom agents remain manageable while OpenCode removes them from its runtime list.
 - Policy re-reads keep the last successful rules for the same directory. Changing directories clears them before reading, so failure cannot apply another project's rules. Policy-changing controls wait for a successful read.
 - A selected skill is discarded as missing only after its list loads, since VS Code can select it before that read. Renaming moves the directory in place to preserve supporting files.

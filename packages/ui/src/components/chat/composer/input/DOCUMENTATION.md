@@ -75,12 +75,15 @@ preferences are inputs to these owners.
   Clearing the draft starts the next recall at the newest prompt. History
   skips entries without text or restorable files, including old comment-only
   sends. Only the draft endpoint can restore a blank field.
-- In normal mode, empty-composer history recall edits the newest queued message
+- In normal mode, empty-composer history recall edits the newest editable queued message
   when present; recalling a copy would queue it twice. Shell mode leaves the
   queue alone and recalls the session's shell commands, and a shell submission
   sends only the typed command without taking queued prompts, so Enter never
   runs a queued prompt as a command. Local and extension action commands
-  execute before attached context or queue items are consumed.
+  execute before attached context or queue items are consumed. `/compact` is
+  the one queued action: Queue follow-up captures it without consuming attached
+  context, while Steer and idle submission keep the direct action path. Typed
+  actions stay outside bulk/manual Send and input history.
 - A new worktree stays pinned while its list refreshes so target validation
   cannot reset the draft to the project root. Target dialogs retain the project
   they opened for even if the draft changes.
@@ -98,7 +101,10 @@ preferences are inputs to these owners.
   mentions, snippets and context against what the user saw when typing.
 - Session-link and reference resolution publishes results synchronously to refs
   so an immediate send sees them. A second send cannot overtake an outstanding
-  resolution, and an unreadable link remains literal text.
+  resolution, and an unreadable link remains literal text. Pasted reference
+  links reset on runtime switch, drop a tracker entry when its re-paste fails or
+  when `useTrackerAuthStore` disconnects their tracker provider or site, and
+  outgoing send and queue assembly filter out disconnected tracker references.
 - Shared-page keys go only to server intake and never remain in queued or sent
   text. A pasted shared page replaces a selection directly; wrapping it as a
   Markdown link could leave its key in the draft.

@@ -37,6 +37,7 @@ import { CONTEXT_METADATA_KEY, draftFromContextPayload } from '@/lib/messages/co
 import { toast } from '@/components/ui';
 import { collectRunningActions, planRunningActionsNote } from '../../lib/runningActionsNote';
 import { toContextReference, withComposerReferences, type ComposerReference } from '../../composer/composerReferences';
+import { connectedComposerReferences } from '../../composer/linkedReferenceDrafts';
 import { referencesLinkedIn, withoutSharedPageLinks, withReferencesFromText } from '../../composer/referenceLinks';
 import { type SessionReference } from '../../composer/sessionReferences';
 import { routeGuestSlashCommand } from '../../composer/submit/guestCommands';
@@ -50,6 +51,7 @@ import { withRegisteredSharedPages } from '../../sharePages/received/takeShareLi
 import { collectInlineSkillMentions } from './composerMentionTokens';
 import { recordLinkedReferences } from './recordLinkedReferences';
 import { saveAttachmentsHeldForSend } from './saveAttachmentsHeldForSend';
+import { isAutoModel } from '@/lib/routing/autoModel';
 
 type QueuedContextOwner = {
     runtimeKey: string;
@@ -128,17 +130,53 @@ export function useComposerQueueActions({
             return queueComposerRef.current(draftKey, endPreparation);
         }
         if (isChatActionUnavailable()) return;
-        const sent = attachmentsToSend(getCurrentInputSnapshot().message);
+        const inputSnapshot = getCurrentInputSnapshot();
+        if (!inputSnapshot.hasContent || !currentSessionId || !messageQueueTarget) return;
+        const localCommand = planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true);
+        if (localCommand?.command.name === 'compact') {
+            const text = inputSnapshot.message.replace(/^\n+|\n+$/g, '');
+            const concreteModel = Boolean(currentProviderId && currentModelId && !isAutoModel(currentProviderId, currentModelId));
+            const modelExplicitlyPicked = Boolean(
+                concreteModel && currentProviderId && currentModelId
+                && isSessionModelChosen(currentSessionId, currentProviderId, currentModelId),
+            );
+            const capturesModel = concreteModel
+                && (modelExplicitlyPicked || Boolean(useSelectionStore.getState().getSessionAgentPick(currentSessionId)));
+            const settleModelPick = modelExplicitlyPicked
+                ? useSelectionStore.getState().captureSessionModelPickSettlement(
+                    currentSessionId, currentProviderId, currentModelId, getRuntimeKey(),
+                )
+                : undefined;
+            if (capturesModel) {
+                useSelectionStore.getState().markSessionModelQueued(currentSessionId, `${currentProviderId}/${currentModelId}#${currentVariant ?? ''}`);
+            }
+            endPreparation();
+            clearDraft(chatDraftIdentity, inputSnapshot.message);
+            try {
+                await addToQueue(messageQueueTarget, {
+                    action: 'compact',
+                    content: text,
+                    text: '',
+                    ...(capturesModel && currentProviderId && currentModelId && {
+                        actionSelection: 'captured',
+                        sendConfig: { providerID: currentProviderId, modelID: currentModelId, variant: currentVariant ?? undefined },
+                    }),
+                });
+                settleModelPick?.();
+            } catch (error) {
+                console.warn('[queue] failed to queue compaction:', error);
+                toast.error(t('chat.queuedMessage.toast.queueFailed'));
+                restoreDraft(chatDraftIdentity, inputSnapshot.message, new Set());
+            }
+            return;
+        }
+        const sent = attachmentsToSend(inputSnapshot.message);
         const held = await saveAttachmentsHeldForSend(chatDraftIdentity, messageQueueTarget?.directory ?? undefined, sent, t);
         if (held === 'stopped') return;
         if (held === 'saved') {
             return queueComposerRef.current(draftKey, endPreparation);
         }
-        const inputSnapshot = getCurrentInputSnapshot();
-        if (!inputSnapshot.hasContent || !currentSessionId || !messageQueueTarget) return;
-
-        if (planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true)
-            || routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)) {
+        if (localCommand || routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)) {
             endPreparation();
             void handleSubmitRef.current({ startedInDraft: draftKey });
             return;
@@ -203,7 +241,7 @@ export function useComposerQueueActions({
         const syntheticParts = takeOwnPendingParts(pendingPartsAtStart, consumePendingSyntheticParts(mailboxTarget, pendingPartsAtStart), draftKey);
         const draftTarget = inlineDraftTarget;
         const drafts = draftTarget ? consumeDrafts(draftTarget) : [];
-        const linked = referencesLinkedIn(messageToQueue, linkedReferences);
+        const linked = referencesLinkedIn(messageToQueue, connectedComposerReferences(linkedReferences));
         const linkedToQueue = await withRegisteredSharedPages(withReferencesFromText(linked, referenceLinksIn(messageToQueue)));
         const expandedDrafts = await expandCommentSnippets(drafts, useSnippetsStore.getState().expandText);
         if (!isQueueRuntime()) {

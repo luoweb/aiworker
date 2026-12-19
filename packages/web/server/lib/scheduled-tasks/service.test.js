@@ -8,6 +8,7 @@ import { registerScheduledTaskRoutes } from './routes.js';
 import { CHATS_SCOPE_PUBLIC_ID, createChatsScope } from './chats-scope.js';
 import { createScheduledTasksRuntime } from './runtime.js';
 import { createProjectConfigRuntime } from '../projects/project-config.js';
+import { parseLoopDefinition } from './loops.js';
 
 const createService = (overrides = {}) => {
   const projectConfigRuntime = {
@@ -23,7 +24,7 @@ const createService = (overrides = {}) => {
   };
   const service = createScheduledTaskService({
     readSettingsFromDiskMigrated: async () => ({
-      projects: [{ id: 'project-test', path: '/repo' }],
+      projects: overrides.projects ?? [{ id: 'project-test', path: '/repo' }],
     }),
     sanitizeProjects: (projects) => projects,
     projectConfigRuntime,
@@ -71,6 +72,28 @@ describe('scheduled-task service list', () => {
 
     await expect(service.list('project-test')).rejects.toBe(syncError);
     expect(projectConfigRuntime.listScheduledTasks).not.toHaveBeenCalled();
+  });
+});
+
+describe('scheduled-task counts', () => {
+  it('counts stored tasks of chats and projects without syncing them, and leaves out a project it cannot read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const chatsScope = createChatsScope('/chats');
+    const { service, scheduledTasksRuntime } = createService({
+      chatsScope,
+      projects: [{ id: 'busy', path: '/a' }, { id: 'empty', path: '/b' }, { id: 'broken', path: '/c' }],
+      projectConfigRuntime: {
+        listScheduledTasks: async (projectID) => {
+          if (projectID === 'broken') throw new Error('unreadable config');
+          if (projectID === 'empty') return [];
+          return projectID === chatsScope.id ? [loopTask] : [loopTask, loopTask];
+        },
+      },
+    });
+
+    await expect(service.counts()).resolves.toEqual({ busy: 2, empty: 0, [CHATS_SCOPE_PUBLIC_ID]: 1 });
+    expect(scheduledTasksRuntime.syncProject).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 
@@ -282,7 +305,7 @@ describe('scheduled-task service remove', () => {
 
       const tasks = await service.remove('project-test', loopTask.id);
 
-      expect(projectConfigRuntime.deleteScheduledTask).toHaveBeenCalledWith('project-test', loopTask.id);
+      expect(projectConfigRuntime.deleteScheduledTask).toHaveBeenCalledWith('project-test', loopTask.id, expect.anything());
       expect(scheduledTasksRuntime.syncProject).toHaveBeenCalled();
       expect(Array.isArray(tasks)).toBe(true);
     } finally {
@@ -301,9 +324,41 @@ describe('scheduled-task service remove', () => {
 
     const tasks = await service.remove('project-test', jsonTask.id);
 
-    expect(projectConfigRuntime.deleteScheduledTask).toHaveBeenCalledWith('project-test', jsonTask.id);
+    expect(projectConfigRuntime.deleteScheduledTask).toHaveBeenCalledWith('project-test', jsonTask.id, expect.anything());
     expect(scheduledTasksRuntime.syncProject).toHaveBeenCalled();
     expect(Array.isArray(tasks)).toBe(true);
+  });
+});
+
+describe('scheduled-task service remove while loop discovery adopts the task', () => {
+  it('keeps the task and the settings only it holds', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'oc-loop-adopt-'));
+    try {
+      const filePath = path.join(root, 'daily.md');
+      await writeFile(filePath, '---\nname: daily-digest\nschedule: "0 9 * * *"\nmodel: openai/gpt-5\n---\nRun.\n', 'utf8');
+      const definition = parseLoopDefinition(filePath);
+      const store = createProjectConfigRuntime({ fsPromises: await import('node:fs/promises'), path, projectsDirPath: root });
+      const { task } = await store.upsertScheduledTask('project-test', {
+        name: 'daily-digest', schedule: loopTask.schedule, execution: { ...loopTask.execution, permissionAutoAccept: true },
+      });
+      const { service } = createService({
+        projectConfigRuntime: {
+          ...store,
+          // Discovery takes the project write lock right before the delete does.
+          deleteScheduledTask: async (...args) => {
+            await store.reconcileLoopTasks('project-test', [{ scope: 'project', filePath, fingerprint: 'loop', definition }]);
+            return store.deleteScheduledTask(...args);
+          },
+        },
+      });
+
+      await expect(service.remove('project-test', task.id, { origin: 'user' })).rejects.toMatchObject({
+        statusCode: 400, message: expect.stringContaining('delete the file to remove the task'),
+      });
+      expect(await store.listScheduledTasks('project-test')).toMatchObject([{ id: task.id, loopFile: filePath, execution: { permissionAutoAccept: true } }]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -852,5 +907,25 @@ describe('scheduled-task model check', () => {
     });
     expect(validateTarget).toHaveBeenCalledOnce();
     expect(readModelCatalog).toHaveBeenCalledWith('/worktree');
+  });
+});
+
+describe('scheduled-task access for a paired machine', () => {
+  it('allows a task enabled here and refuses a loop task that another machine owns', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'oc-peer-access-'));
+    try {
+      const store = createProjectConfigRuntime({ fsPromises: await import('fs/promises'), path, projectsDirPath: root });
+      const foreign = { ...loopTask, loopFile: undefined, runsOn: 'device_a' };
+      await writeFile(store.resolveProjectConfigPath('project-test'), JSON.stringify({ scheduledTasks: [
+        { ...foreign, id: 'enabled-here' }, { ...foreign, id: 'paused', enabled: false }, { ...loopTask, id: 'adopted', runsOn: 'device_a' },
+      ] }), 'utf8');
+      const { service } = createService({ projectConfigRuntime: store });
+      const access = (id) => service.assertPeerAccess('project-test', id, undefined, async () => true);
+      await expect(access('enabled-here')).resolves.toBeUndefined();
+      await expect(access('paused')).rejects.toMatchObject({ statusCode: 409 });
+      await expect(access('adopted')).rejects.toMatchObject({ statusCode: 409 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
