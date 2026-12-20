@@ -622,7 +622,7 @@ describe('managed agent tool runtime', () => {
     const { openchamber_report: report } = await loadTools(dataDir, 'report-tool');
     expect(report.options).toEqual({ codemode: false });
     const parameters = report.input.properties.parameters.properties;
-    expect(Object.keys(parameters)).toEqual(['state', 'summary', 'waitingFor', 'waitingOn', 'minutes', 'question']);
+    expect(Object.keys(parameters)).toEqual(['state', 'summary', 'waitingFor', 'waitingOn', 'minutes', 'question', 'waitOver']);
     expect(parameters.state.enum).toEqual(['done', 'waiting', 'needs-decision', 'failed']);
     expect(managedPermissionRules({ includeControl: true, includeWorkflow: true })).toEqual([
       { action: 'openchamber_workflow_answer', resource: '*', effect: 'deny' },
@@ -1552,6 +1552,32 @@ describe('managed agent tool runtime', () => {
     } finally {
       if (previous === undefined) delete globalThis[key];
       else globalThis[key] = previous;
+    }
+  });
+
+  it('lets a script wait read workflows as its session while changes still need a card', async () => {
+    const { runtime, dataDir } = await createRuntime({
+      executeAction: async (action, input, directory, options) => ({ session: options.contextSessionId }),
+    });
+    const env = await prepareManagedEnv(runtime, { includeWorkflow: true });
+    const { openchamber_workflow: workflow } = await loadTools(dataDir, 'workflow-wait');
+    const context = { codemode: true, sessionID: 'ses_owner', progress: async () => {} };
+    vi.stubEnv('OPENCHAMBER_AGENT_TOOL_URL', env.OPENCHAMBER_AGENT_TOOL_URL);
+    vi.stubEnv('OPENCHAMBER_AGENT_TOOL_TOKEN', env.OPENCHAMBER_AGENT_TOOL_TOKEN);
+    vi.stubGlobal('fetch', async (_url, init) => Response.json(await runtime.execute(JSON.parse(init.body))));
+    try {
+      for (const action of ['workflow.status', 'workflow.result', 'workflow.list', 'workflow.check', 'status']) {
+        const result = await workflow.execute({ action }, context);
+        expect(JSON.parse(result.content)).toMatchObject({ ok: true, data: { session: 'ses_owner' } });
+      }
+      for (const action of ['workflow.run', 'run', 'workflow.advance', 'workflow.stop', 'workflow.resume', 'workflow.save']) {
+        await expect(workflow.execute({ action }, context)).rejects.toThrow('visible chat card');
+      }
+      const result = await workflow.execute({ action: 'workflow.run' }, { ...context, openchamberChatCard: true });
+      expect(JSON.parse(result.content).ok).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
     }
   });
 
