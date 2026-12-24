@@ -415,20 +415,15 @@ export const runtimeFetch = async (rawInput: string | URL | Request, init: Runti
       throw new Error('Relay runtime is not connected');
     }
     const resolvedInput = resolveRuntimeFetchInput(input, query);
-    const inputHeaders = resolvedInput instanceof Request ? resolvedInput.headers : undefined;
-    const headers = await mergeHeaders(inputHeaders, requestInit.headers, shouldAttachRuntimeAuth(resolvedInput));
-    const resolvedUrl =
-      resolvedInput instanceof Request ? resolvedInput.url
-      : resolvedInput instanceof URL ? resolvedInput.toString()
-      : String(resolvedInput);
-    addRuntimeProxyHeaders(resolvedUrl, headers);
-    const networkInit = credentialRedirectPolicy(resolvedInput, { ...requestInit, headers });
-    const send = isCurrentVisit && globalThis.fetch === installedRuntimeFetchBridge
-      ? fetchBypassingRuntimeBridge
-      : globalThis.fetch.bind(globalThis);
-    doFetch = resolvedInput instanceof Request
-      ? () => fetch(rewrapRequest(resolvedInput, { ...requestInit, headers }))
-      : () => fetch(resolvedInput, { ...requestInit, headers });
+    const request = resolvedInput instanceof Request ? resolvedInput : undefined;
+    const { body, onUploadProgress } = requestInit;
+    const signal = requestInit.signal === undefined ? request?.signal : requestInit.signal;
+    if (onUploadProgress && signal?.aborted) throw uploadAbortError();
+    const beforeAuth = onUploadProgress ? credentialRedirectPolicy(resolvedInput, requestInit) : requestInit;
+    const headers = await mergeHeaders(request?.headers, requestInit.headers, shouldAttachRuntimeAuth(resolvedInput));
+    url = request?.url ?? String(resolvedInput);
+    addRuntimeProxyHeaders(url, headers);
+    const networkInit = credentialRedirectPolicy(resolvedInput, { ...beforeAuth, headers });
     scopeHeaders = headers;
     method = String(requestInit.method ?? request?.method ?? 'GET').toUpperCase();
     const credentials = requestInit.credentials ?? request?.credentials ?? 'same-origin';
@@ -444,7 +439,7 @@ export const runtimeFetch = async (rawInput: string | URL | Request, init: Runti
         ? fetchBypassingRuntimeBridge
         : globalThis.fetch.bind(globalThis);
       doFetch = resolvedInput instanceof Request
-        ? () => send(new Request(resolvedInput, networkInit))
+        ? () => send(rewrapRequest(resolvedInput, networkInit))
         : () => send(resolvedInput, networkInit);
     }
   }
