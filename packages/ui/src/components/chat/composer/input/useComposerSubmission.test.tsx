@@ -13,6 +13,8 @@ import { useAuthSessionStore } from '@/lib/runtime-auth-expiry';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import type { QueuedMessage } from '@/stores/messageQueueStore';
 import { useConfigStore } from '@/stores/useConfigStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useInputStore } from '@/sync/input-store';
 import { toast } from '@/components/ui';
 import type { SpaceTarget } from '@/lib/spaces/space-model-offer';
 import type { SpaceEntry } from '@/lib/spaces/spaces-api';
@@ -21,6 +23,8 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { ChildStoreManager } from '@/sync/child-store';
 import { setActionRefs } from '@/sync/session-actions';
 import { setSyncRefs } from '@/sync/sync-refs';
+import type { ComposerReference } from '../composerReferences';
+import { sharedPageChipFor } from '../../sharePages/received/addReceivedPageToChat';
 import { createComposerText } from '../state/composerText';
 import { useParallelComposer } from '../parallel/useParallelComposer';
 import type { ComposerSendHandlers } from './composerSendHandlers';
@@ -70,6 +74,7 @@ type SentCall = {
 };
 
 let submission: ReturnType<typeof useComposerSubmission>;
+let parallelComposer: ReturnType<typeof useParallelComposer>;
 let dom: ReturnType<typeof installHookTestDom>;
 let root: Root;
 let childStores: ChildStoreManager;
@@ -77,6 +82,7 @@ let replySpy: ReturnType<typeof spyOn>;
 const sentCalls: SentCall[] = [];
 const takenRows = new Set<string>();
 const queuedDrafts: Array<string | null | undefined> = [];
+const restoredQueuedCalls: Array<{ count: number; runtimeKey: string }> = [];
 const replyCalls: Array<{ sessionID: string; requestID: string; reply: string }> = [];
 
 const sendHandlers: ComposerSendHandlers = {
@@ -86,41 +92,50 @@ const sendHandlers: ComposerSendHandlers = {
 };
 
 type ProbeProps = {
+    references?: ComposerReference[];
+    reveal?: React.Dispatch<React.SetStateAction<string | null>>;
     text: string;
     sessionPhase: 'idle' | 'busy' | 'retry';
     queuedMessages?: QueuedMessage[];
     waitForPendingAttachments?: () => Promise<boolean>;
     sessionId?: string;
+    directory?: string;
     filesToSend?: string[];
+    uploadTarget?: 'btw' | 'parallel';
     spaceTarget?: SpaceTarget | null;
 };
 
 function Probe({
+    references = [],
+    reveal,
     text,
     sessionPhase,
     queuedMessages = [],
     waitForPendingAttachments,
     sessionId = PARENT_ID,
+    directory = DIR,
     filesToSend = [],
+    uploadTarget,
     spaceTarget = null,
 }: ProbeProps) {
     const composerText = React.useMemo(() => createComposerText(text), [text]);
     liveText = composerText;
     const parallel = useParallelComposer({
-        enabled: false,
-        draftOpen: false,
+        enabled: uploadTarget === 'parallel',
+        draftOpen: uploadTarget === 'parallel',
         draftProjectId: null,
         text: composerText,
         setMessage: () => {},
     });
+    parallelComposer = parallel;
     const runtimeKey = getRuntimeKey();
     const identity = React.useMemo(
-        () => ({ runtimeKey, directory: DIR, sessionId }),
-        [runtimeKey, sessionId],
+        () => ({ runtimeKey, directory, sessionId }),
+        [directory, runtimeKey, sessionId],
     );
     const target = React.useMemo(
-        () => ({ runtimeKey, directory: DIR, sessionId }),
-        [runtimeKey, sessionId],
+        () => ({ runtimeKey, directory, sessionId }),
+        [directory, runtimeKey, sessionId],
     );
 
     submission = useComposerSubmission({
@@ -152,7 +167,7 @@ function Probe({
         inlineContext: {
             isMobileCommentOpen: () => false,
             hasDrafts: false,
-            attachmentsToSend: () => filesToSend.map((filename) => ({
+            attachmentsToSend: () => uploadTarget ? useInputStore.getState().attachedFiles : filesToSend.map((filename) => ({
                 id: filename,
                 filename,
                 dataUrl: 'data:image/png;base64,aW1hZ2U=',
@@ -172,7 +187,7 @@ function Probe({
             hasQueuedMessages: queuedMessages.length > 0,
         },
         sessionScope: {
-            isBtwActive: false,
+            isBtwActive: uploadTarget === 'btw',
             currentSessionId: sessionId,
             btwPanel: {
                 btwSessionId: null,
@@ -194,6 +209,7 @@ function Probe({
             btwDirectory: null,
             currentSessionDirectoryForSync: DIR,
             currentDirectory: DIR,
+            snippetDirectory: directory,
             attachedFiles: [],
             inputMode: 'normal',
             btwSessionId: null,
@@ -221,9 +237,10 @@ function Probe({
             },
         },
         selection: {
-            effectiveBtwSelection: { model: null, agent: undefined, variant: undefined },
+            effectiveBtwSelection: { model: uploadTarget === 'btw' ? { providerId: 'prov', modelId: 'viewer' } : null, agent: undefined, variant: undefined },
             currentProviderId: 'prov',
             currentModelId: 'mod',
+            currentModelMetadata: undefined,
             currentAgentName: 'build',
             currentVariant: undefined,
             mailboxTarget: null,
@@ -232,7 +249,8 @@ function Probe({
             readSessionMentionsBeforeSend: async () => true,
             guestCommands: [],
             availableSkills: [],
-            linkedReferences: [],
+            linkedReferences: references,
+            setOpenSharedPageKey: reveal ?? (() => {}),
             referenceLinksIn: () => [],
             sessionMentionsIn: () => [],
         },
@@ -265,7 +283,7 @@ function Probe({
             sanitizeAttachmentsForSend: (attachments) => [...(attachments ?? [])],
         },
         referenceDrafts: { updateLinkedReferencesFor: () => {} },
-        queueActions: { restoreQueuedToDraft: () => {} },
+        queueActions: { restoreQueuedToDraft: (messages, key) => { restoredQueuedCalls.push({ count: messages.length, runtimeKey: key }); } },
     });
     sendHandlers.handleSubmitRef.current = submission.handleSubmit;
     return null;
@@ -286,6 +304,7 @@ beforeEach(() => {
     takenRows.clear();
     sendHandlers.preparationsRef.current.clear();
     queuedDrafts.length = 0;
+    restoredQueuedCalls.length = 0;
     replyCalls.length = 0;
 
     useConfigStore.setState({ isConnected: true, hasEverConnected: true });
@@ -311,6 +330,17 @@ afterEach(() => {
     replySpy.mockRestore();
     useSpacesStore.getState().resetForRuntimeSwitch();
     dom.restore();
+});
+
+test('an open page still waiting for its document keeps the message in the composer and reveals the page', async () => {
+    const text = 'check https://share.test/p/rp_1';
+    const reference = sharedPageChipFor({ receivedId: 'rp_1', host: 'share.test', opened: true, title: 'Review' });
+    const revealed: React.SetStateAction<string | null>[] = [];
+    renderProbe({ text, sessionPhase: 'idle', references: [reference], reveal: (key) => revealed.push(key) });
+    await act(async () => { await submission.handleSubmit(); });
+    expect(revealed).toEqual(['shared-page:rp_1']);
+    expect(sentCalls).toEqual([]);
+    expect(liveText.get()).toBe(text);
 });
 
 describe('useComposerSubmission with waiting ownWork worker (#8474)', () => {
@@ -479,6 +509,42 @@ describe('useComposerSubmission overlapping send (#8939)', () => {
         });
     });
 
+    for (const uploadTarget of ['btw', 'parallel'] as const) {
+        test(`${uploadTarget} keeps small media for the receiving model even when the parent only accepts text`, async () => {
+            const config = useConfigStore.getState();
+            const projects = useProjectsStore.getState();
+            const input = useInputStore.getState();
+            useProjectsStore.setState({ projects: [{ id: 'project', path: DIR }], activeProjectId: 'project' });
+            useConfigStore.setState({
+                currentProviderId: 'prov', currentModelId: 'mod',
+                getModelMetadata: (providerId, id) => ({ providerId, id, modalities: { input: id === 'viewer' ? ['text', 'video'] : ['text'] } }),
+            });
+            const error = spyOn(toast, 'error').mockReturnValue('failed');
+            const save = spyOn(input, 'saveAttachmentsHeldForSend').mockResolvedValue(['clip.mp4']);
+            try {
+                input.setAttachedFiles([{
+                    id: 'clip', file: new File(['video'], 'clip.mp4', { type: 'video/mp4' }), filename: 'clip.mp4', mimeType: 'video/mp4',
+                    size: 5, source: 'local', dataUrl: 'data:video/mp4;base64,dmlkZW8=', saveOnSend: true,
+                }]);
+                renderProbe({ text: 'Watch [clip.mp4]', sessionPhase: 'idle', uploadTarget });
+                if (uploadTarget === 'parallel') {
+                    act(() => parallelComposer.enter());
+                    act(() => parallelComposer.addModel({ providerID: 'prov', modelID: 'viewer' }));
+                }
+                await act(async () => { await submission.handleSubmit(); });
+                expect(save).toHaveBeenCalledTimes(1);
+                expect(save.mock.calls[0][3]?.mediaInputs).toContain('video');
+                expect(sentCalls).toEqual([]);
+            } finally {
+                save.mockRestore();
+                error.mockRestore();
+                useInputStore.setState(input, true);
+                useConfigStore.setState(config, true);
+                useProjectsStore.setState(projects, true);
+            }
+        });
+    }
+
     test('a second Enter during intake sends the message and its image once', async () => {
         const intake = deferred<boolean>();
         renderProbe({ text: 'see photo', sessionPhase: 'idle', waitForPendingAttachments: () => intake.promise });
@@ -623,6 +689,75 @@ describe('useComposerSubmission overlapping send (#8939)', () => {
             await act(async () => { await command; });
         } finally {
             useSessionUIStore.setState({ handleSlashUndo });
+        }
+    });
+
+    test('expands snippets against the owning column directory instead of the main chat directory', async () => {
+        const { useSnippetsStore } = await import('@/stores/useSnippetsStore');
+        const mainDir = '/repo-main';
+        const sideDir = '/nodes/f0f00f5875a1/home/dev/side';
+        const priorSessionDir = useSessionUIStore.getState().currentSessionDirectory;
+        const expandCalls: Array<{ text: string; directory?: string | null }> = [];
+        const expandSpy = spyOn(useSnippetsStore.getState(), 'expandText').mockImplementation(async (text, directory) => {
+            expandCalls.push({ text, directory });
+            return directory === sideDir ? 'expanded from side' : 'expanded from main';
+        });
+        try {
+            useSessionUIStore.setState({ currentSessionDirectory: mainDir });
+            renderProbe({ text: '#deploy', sessionPhase: 'idle', directory: sideDir });
+            await act(async () => { await submission.handleSubmit(); });
+
+            expect(expandCalls).toEqual([{ text: '#deploy', directory: sideDir }]);
+            expect(sentCalls.map(({ content }) => content)).toEqual(['expanded from side']);
+        } finally {
+            expandSpy.mockRestore();
+            useSessionUIStore.setState({ currentSessionDirectory: priorSessionDir });
+        }
+    });
+
+    test('does not post subsequent snippet expansions to a new server when runtime switches mid-expansion', async () => {
+        const { switchRuntimeEndpoint } = await import('@/lib/runtime-switch');
+        const originalFetch = globalThis.fetch;
+        const firstExpand = deferred<Response>();
+        const postedUrls: string[] = [];
+        let calls = 0;
+        globalThis.fetch = async (input, init) => {
+            const req = new Request(input, init);
+            if (req.url.includes('/api/config/snippets/expand')) {
+                postedUrls.push(req.url);
+                calls += 1;
+                if (calls === 1) return firstExpand.promise;
+                return Response.json({ text: 'expanded on B' });
+            }
+            return new Response(null, { status: 404 });
+        };
+        try {
+            switchRuntimeEndpoint({ apiBaseUrl: 'https://server-a.example', runtimeKey: 'host:server-a' });
+            renderProbe({
+                text: '#prompt-snip',
+                sessionPhase: 'idle',
+                queuedMessages: [{
+                    id: 'q1',
+                    content: '#queued-snip',
+                    text: '#queued-snip',
+                    createdAt: 1,
+                }],
+            });
+            let submitPromise!: Promise<void>;
+            await act(async () => { submitPromise = submission.handleSubmit(); });
+            expect(postedUrls).toHaveLength(1);
+            expect(new URL(postedUrls[0]).origin).toBe('https://server-a.example');
+
+            switchRuntimeEndpoint({ apiBaseUrl: 'https://server-b.example', runtimeKey: 'host:server-b' });
+            firstExpand.resolve(Response.json({ text: 'expanded on A' }));
+            await act(async () => { await submitPromise; });
+
+            expect(postedUrls.filter((url) => new URL(url).origin === 'https://server-b.example')).toEqual([]);
+            expect(sentCalls).toEqual([]);
+            expect(restoredQueuedCalls).toEqual([{ count: 1, runtimeKey: 'host:server-a' }]);
+        } finally {
+            globalThis.fetch = originalFetch;
+            switchRuntimeEndpoint({ apiBaseUrl: '', runtimeKey: 'url:default' });
         }
     });
 });
