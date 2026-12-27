@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { linuxAppImageArchSuffix, readElfArchitecture, verifyExtractedPayload } from './verify-linux-appimage.mjs';
+import { readElfArchitecture } from './binary-architecture.mjs';
+import { linuxAppImageArchSuffix, verifyExtractedPayload } from './verify-linux-appimage.mjs';
 
 // Desktop identity and icon file names mirror packages/electron/package.json
 // (build.linux.executableName and desktop.entry). Derive every occurrence from
