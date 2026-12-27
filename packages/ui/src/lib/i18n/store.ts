@@ -16,7 +16,7 @@ type I18nState = {
   applyProfileLocale: (locale: Locale) => Promise<boolean>;
 };
 
-const dictionaries = new Map<Locale, I18nDictionary>([[DEFAULT_LOCALE, enDict]]);
+const dictionaries = new Map<Locale, I18nDictionary>([['en', enDict]]);
 
 type DictionaryImporter = (locale: Locale) => Promise<I18nDictionary>;
 
@@ -24,7 +24,7 @@ let dictionaryImporterOverride: DictionaryImporter | undefined;
 
 export function resetI18nDictionaryCacheForTests(): void {
   dictionaries.clear();
-  dictionaries.set(DEFAULT_LOCALE, enDict);
+  dictionaries.set('en', enDict);
 }
 
 export function setI18nDictionaryImporterForTests(importer?: DictionaryImporter): void {
